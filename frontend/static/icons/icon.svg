@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-    <rect width="512" height="512" rx="80" fill="#002F6C"/>
-    <circle cx="256" cy="200" r="100" fill="#e4e2de"/>
-    <path d="M290 100 L230 220 L280 220 L240 330 L320 200 L270 200 Z" fill="#bd0606"/>
-    <text x="256" y="450"
-          font-family="Arial, sans-serif"
-          font-size="72"
-          font-weight="bold"
-          fill="#ffffff"
-          text-anchor="middle">SIGVER ANDE    </text>
+    <!-- Marca SIGVER: pin de ubicación con tilde (equipo verificado en su lugar).
+         Es el mismo dibujo de la carga, el login y el menú de la app. Sin texto: a 16 px no se lee. -->
+    <rect width="512" height="512" rx="96" fill="#002F6C"/>
+    <g transform="translate(0 16)">
+        <circle cx="256" cy="213" r="133" fill="#F5B000"/>
+        <circle cx="256" cy="213" r="80" fill="#002F6C"/>
+        <polygon points="256,400 120,213 392,213" fill="#F5B000"/>
+        <path d="M 200,226 L 240,266 L 320,160" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
 </svg>

@@ -1,0 +1,81 @@
+{# SIGVER: copia del login de Jazzmin con etiquetas visibles, «mostrar contraseña» y aviso de olvido. #}
+{# Mismas palabras que el login de la app: Usuario, Contraseña, Ingresar. #}
+{% extends "registration/base.html" %}
+
+{% load i18n jazzmin static %}
+{% get_jazzmin_settings request as jazzmin_settings %}
+{% get_jazzmin_ui_tweaks as jazzmin_ui %}
+
+{% block content %}
+    <p class="login-box-msg">{{ jazzmin_settings.welcome_sign }}</p>
+    <form action="{{ app_path }}" method="post">
+        {% csrf_token %}
+        {% if user.is_authenticated %}
+            <p class="errornote">
+                <div class="callout callout-danger">
+                    <p>
+                        {% blocktrans trimmed %}
+                            You are authenticated as {{ username }}, but are not authorized to
+                            access this page. Would you like to login to a different account?
+                        {% endblocktrans %}
+                    </p>
+                </div>
+            </p>
+        {% endif %}
+        {% if form.errors %}
+            {% if form.username.errors %}
+                <div class="callout callout-danger" role="alert">
+                    <p>Usuario: {{ form.username.errors|join:', ' }}</p>
+                </div>
+            {% endif %}
+            {% if form.password.errors %}
+                <div class="callout callout-danger" role="alert">
+                    <p>Contraseña: {{ form.password.errors|join:', ' }}</p>
+                </div>
+            {% endif %}
+            {% if form.non_field_errors %}
+                <div class="callout callout-danger" role="alert">
+                    {% for error in form.non_field_errors %}
+                        <p>{{ error }}</p>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endif %}
+        <label for="id_username" class="sg-login-etiqueta">Usuario</label>
+        <div class="input-group mb-3">
+            {# Sin mayúscula automática ni corrector: en el celular «galonso» pasaba a «Galonso» y el ingreso fallaba #}
+            <input type="text" name="username" id="id_username" class="form-control" required
+                   value="{{ form.username.value|default_if_none:'' }}"
+                   autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+            <span class="input-group-text" aria-hidden="true">
+                <i class="fas fa-user"></i>
+            </span>
+        </div>
+        <label for="id_password" class="sg-login-etiqueta">Contraseña</label>
+        <div class="input-group mb-3">
+            <input type="password" name="password" id="id_password" class="form-control" required autocomplete="current-password">
+            <button type="button" class="input-group-text sg-ver-clave" id="sg-ver-clave"
+                    aria-label="Mostrar contraseña" aria-pressed="false" title="Mostrar contraseña">
+                <i class="fas fa-eye" aria-hidden="true"></i>
+            </button>
+        </div>
+        {% url 'admin_password_reset' as password_reset_url %}
+        {% if password_reset_url %}
+            <div class="mb-3 text-center">
+                <a href="{{ password_reset_url }}">
+                    {% trans 'Forgotten your password or username?' %}
+                </a>
+            </div>
+        {% endif %}
+        <div class="d-grid">
+            <button type="submit" class="btn {{ jazzmin_ui.button_classes.primary }}">
+                Ingresar
+            </button>
+        </div>
+        <p class="sg-login-ayuda">
+            Se ingresa con el mismo usuario y contraseña de la app SIGVER.<br>
+            ¿Olvidaste tu contraseña? Pedile al administrador de SIGVER que te la restablezca.
+        </p>
+    </form>
+    <script src="{% static 'sigver_admin/login.js' %}"></script>
+{% endblock %}

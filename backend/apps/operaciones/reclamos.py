@@ -368,8 +368,11 @@ def _validar_transicion(reclamo, usuario, rol, asignado, plan, desde, hacia, com
 
 
 @transaction.atomic
-def actualizar(reclamo, usuario, cambios, comentario=''):
-    """Aplica un cambio validado y lo registra en el historial. Devuelve el reclamo actualizado."""
+def actualizar(reclamo, usuario, cambios, comentario='', nota=''):
+    """
+    Aplica un cambio validado y lo registra en el historial. Devuelve el reclamo actualizado.
+    `nota`: línea extra para el historial (p. ej., que la evidencia se cargó sin señal).
+    """
     # Bloqueo de fila: si dos supervisores validan a la vez, el segundo ve el estado nuevo
     actual = Reclamo.objects.select_for_update().get(pk=reclamo.pk)
     plan = planificar(actual, usuario, cambios, comentario)
@@ -386,6 +389,8 @@ def actualizar(reclamo, usuario, cambios, comentario=''):
     if cambio_estado and (plan.estado_nuevo in ESTADOS_FINALES or plan.estado_anterior in ESTADOS_FINALES):
         # Terminar o reabrir el reclamo cambia cómo se ve el equipo en el mapa
         detalle.append(estado_red.por_reclamo(actual))
+    if nota:
+        detalle.append(nota)
     registrar(
         actual, usuario,
         estado_anterior=plan.estado_anterior if cambio_estado else '',

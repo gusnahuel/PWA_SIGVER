@@ -3,8 +3,31 @@ SIGVER - Modelos de Inventario
 """
 import uuid
 
+from django.conf import settings
 from django.contrib.gis.db import models as gis_models
 from django.db import models
+
+
+class CargadoEnCampo(models.Model):
+    """
+    Quién y cuándo dio de alta el equipo desde la PWA (los jefes, en el campo).
+    Vacío en los equipos importados de las planillas.
+    """
+    cargado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name='+',
+    )
+    # Copia del nombre: si el usuario se da de baja, sigue diciendo quién fue
+    cargado_por_nombre = models.CharField('cargado por', max_length=150, blank=True)
+    cargado_en = models.DateTimeField('cargado el', null=True, blank=True,
+                                      help_text='Momento del alta en el celular (aunque se haya enviado después, sin señal)')
+    # Identificador que genera el celular: evita duplicar el alta si se reenvía
+    client_uuid = models.UUIDField(null=True, blank=True, unique=True, editable=False)
+
+    class Meta:
+        abstract = True
 
 
 # =====================================================
@@ -145,7 +168,7 @@ class Alimentador(models.Model):
         return self.codigo
 
 
-class Sitio(models.Model):
+class Sitio(CargadoEnCampo):
     """Ubicación física con uno o más componentes."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     id_sitio = models.CharField(max_length=50, unique=True, help_text='Ej: SIT-001')
@@ -275,7 +298,7 @@ class ElementoEquipo(models.Model):
 # EQUIPOS TELECOMANDADOS (ETC)
 # =====================================================
 
-class EquipoETC(models.Model):
+class EquipoETC(CargadoEnCampo):
     """Inventario maestro de ETC. Se carga a medida que se verifican."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     nro_equipo = models.CharField(max_length=50, unique=True, help_text='Ej: 37008')

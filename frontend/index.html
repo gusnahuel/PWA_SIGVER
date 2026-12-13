@@ -16,21 +16,34 @@
     <link rel="preload" href="/static/vendor/inter-5.2.5/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
     <!-- Nuestro CSS: variables compartidas con el admin + estilos de la app -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=128">
-    <link rel="stylesheet" href="/static/css/style.css?v=128">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=138">
+    <link rel="stylesheet" href="/static/css/style.css?v=138">
 
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#002f6c">
-    <link rel="icon" href="/static/icons/icon.svg?v=2" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=2">
+    <link rel="icon" href="/static/icons/icon.svg?v=3" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=3">
 </head>
 <body>
     <!-- PANTALLA DE CARGA -->
     <div id="loading-screen" role="status" aria-live="polite">
-        <i class="fa-solid fa-bolt" style="font-size: 40px; color: #f5b000;" aria-hidden="true"></i>
-        <h2>SIGVER</h2>
-        <p>Cargando equipos...</p>
-        <div class="loader-ring" aria-hidden="true"></div>
+        <div class="carga-centro">
+            <svg class="carga-logo" width="72" height="72" viewBox="0 0 512 512" aria-hidden="true">
+                <circle cx="256" cy="213" r="133" fill="#f5b000" />
+                <circle cx="256" cy="213" r="80" fill="#002f6c" />
+                <polygon points="256,400 120,213 392,213" fill="#f5b000" />
+                <path d="M 200,226 L 240,266 L 320,160" fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <h2>SIGVER</h2>
+            <p class="carga-nombre">Sistema Integrado de Gestión y Verificación<br>de Equipos de Distribución</p>
+            <div class="loader-ring" aria-hidden="true"></div>
+            <p class="carga-estado" id="carga-estado">Cargando equipos...</p>
+            <p class="carga-pendientes" id="carga-pendientes" hidden></p>
+        </div>
+        <div class="carga-pie">
+            <span>ANDE · Operación de Distribución Regional Sur</span>
+            <span class="version-app">Versión</span>
+        </div>
     </div>
 
     <!-- LOGIN -->
@@ -72,9 +85,10 @@
 
                 <button type="submit" class="btn-submit" id="btn-login">Ingresar</button>
                 <div id="login-error" class="login-error" role="alert"></div>
+                <p class="login-ayuda">¿Olvidaste tu contraseña? Pedile al administrador de SIGVER que te la restablezca.</p>
             </form>
         </div>
-        <p class="login-footer">ANDE · Administración Nacional de Electricidad</p>
+        <p class="login-footer">ANDE · Administración Nacional de Electricidad<br><span class="version-app">Versión</span></p>
     </div>
 
     <!-- ENCABEZADO -->
@@ -182,6 +196,11 @@
 
         <div class="sidebar-section" id="menu-gestion-titulo" style="display: none;">Gestión</div>
         <ul class="sidebar-list" id="menu-gestion" style="display: none;">
+            <li class="solo-campo">
+                <button type="button" class="sidebar-boton" data-accion="abrir-alta">
+                <i class="fa-solid fa-circle-plus" aria-hidden="true"></i> Agregar equipo
+                </button>
+            </li>
             <li>
                 <a href="/admin/" target="_blank" rel="noopener">
                     <i class="fa-solid fa-gear" aria-hidden="true"></i> Administración
@@ -210,6 +229,7 @@
                 <div class="user-role" id="menu-user-role">Personal de operaciones</div>
             </div>
         </div>
+        <div class="sidebar-version version-app">Versión</div>
     </aside>
 
     <!-- BOTÓN: MI UBICACIÓN -->
@@ -309,6 +329,81 @@
         </form>
     </div>
 
+    <!-- PANEL: ALTA DE EQUIPO (solo jefes, desde el celular) -->
+    <div id="sheet-alta" class="bottom-sheet" role="dialog" aria-labelledby="titulo-alta">
+        <div class="sheet-header">
+            <div>
+                <h3 class="sheet-title" id="titulo-alta"><i class="fa-solid fa-circle-plus" aria-hidden="true"></i> Agregar equipo</h3>
+            </div>
+            <button type="button" class="btn-close" aria-label="Cerrar"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+
+        <form id="form-alta" novalidate>
+            <div class="form-group">
+                <span class="field-label">Tipo de equipo</span>
+                <div class="segmented" data-for="alta-tipo"></div>
+                <select id="alta-tipo" hidden>
+                    <option value="ETC">ETC</option>
+                    <option value="REGULADOR">Regulador</option>
+                </select>
+            </div>
+
+            <section class="tarjeta gps-card" id="alta-gps-card">
+                <span class="gps-icon"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i></span>
+                <div style="flex: 1; min-width: 0;">
+                    <div class="gps-titulo" id="alta-gps-titulo">Buscando tu ubicación...</div>
+                    <div class="gps-sub" id="alta-gps-sub">Parate junto al equipo: su ubicación en el mapa es la del GPS</div>
+                </div>
+                <button type="button" class="icon-action" data-accion="alta-gps" aria-label="Volver a tomar la ubicación">
+                    <i class="fa-solid fa-rotate" aria-hidden="true"></i>
+                </button>
+            </section>
+
+            <div id="alta-grupo-etc">
+                <div class="form-group">
+                    <label for="alta-nro">Número del equipo</label>
+                    <input type="text" id="alta-nro" class="form-control" inputmode="numeric" autocomplete="off" placeholder="Ej: 37008">
+                </div>
+                <div class="form-group">
+                    <span class="field-label">Estado del seccionador</span>
+                    <div class="segmented" data-for="alta-estado"></div>
+                    <select id="alta-estado" hidden>
+                        <option value="CERRADO">Cerrado</option>
+                        <option value="ABIERTO">Abierto</option>
+                    </select>
+                </div>
+            </div>
+
+            <div id="alta-grupo-reg" style="display: none;">
+                <div class="form-group">
+                    <label for="alta-cod-sitio">Código del sitio (opcional)</label>
+                    <input type="text" id="alta-cod-sitio" class="form-control" autocomplete="off" placeholder="Ej: RT-BRO-01-01" style="text-transform: uppercase;">
+                    <p class="ayuda">El número SIT-… lo asigna el sistema.</p>
+                </div>
+                <div class="form-group">
+                    <label for="alta-banco">Configuración del banco</label>
+                    <select id="alta-banco" class="form-control">
+                        <option value="">Sin dato</option>
+                        <option value="DELTA_CERRADO">Delta cerrado</option>
+                        <option value="DELTA_ABIERTO">Delta abierto</option>
+                        <option value="MONOFASICO">Monofásico</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="alta-alimentador">Alimentador</label>
+                <select id="alta-alimentador" class="form-control">
+                    <option value="">Elegí el alimentador</option>
+                </select>
+            </div>
+
+            <p class="ayuda" style="margin-bottom: 16px;"><i class="fa-solid fa-user-pen" aria-hidden="true"></i> Queda registrado a tu nombre, con la fecha y hora. Los demás datos se completan después en Administración.</p>
+
+            <button type="submit" class="btn-submit" id="btn-guardar-alta">Agregar al mapa</button>
+        </form>
+    </div>
+
     <!-- PANEL: VERIFICACIÓN REGULADOR (por pasos) -->
     <div id="sheet-regulador" class="bottom-sheet pantalla" role="dialog" aria-labelledby="titulo-reg">
         <div class="pasos-header">
@@ -325,8 +420,8 @@
             <div class="pasos-tabs" role="tablist" aria-label="Pasos">
                 <button type="button" class="paso-tab" data-ir-paso="0" role="tab"><span class="paso-barra"></span><span>1. Datos</span></button>
                 <button type="button" class="paso-tab" data-ir-paso="1" role="tab"><span class="paso-barra"></span><span>2. Fotos</span></button>
-                <button type="button" class="paso-tab" data-ir-paso="2" role="tab"><span class="paso-barra"></span><span>3. Medic.</span></button>
-                <button type="button" class="paso-tab" data-ir-paso="3" role="tab"><span class="paso-barra"></span><span>4. Equipos</span></button>
+                <button type="button" class="paso-tab" data-ir-paso="2" role="tab"><span class="paso-barra"></span><span>3. Equipos</span></button>
+                <button type="button" class="paso-tab" data-ir-paso="3" role="tab"><span class="paso-barra"></span><span>4. Medic.</span></button>
                 <button type="button" class="paso-tab" data-ir-paso="4" role="tab"><span class="paso-barra"></span><span>5. Reclamo</span></button>
             </div>
         </div>
@@ -471,8 +566,28 @@
                 </section>
             </div>
 
-            <!-- PASO 3: MEDICIONES -->
+            <!-- PASO 3: EQUIPOS DEL BANCO (datos de placa). Va antes que las mediciones:
+                 casi siempre ya están cargados y es solo revisar; las mediciones cambian en cada visita -->
             <div class="paso" data-paso="2">
+                <section class="tarjeta">
+                    <div class="tarjeta-titulo">
+                        <span>Equipos del banco</span>
+                        <span class="chip" id="reg-elem-cuenta">Sin datos</span>
+                    </div>
+                    <!-- Si el banco ya tiene unidades cargadas: resumen y «¿cambió algo?» (lo arma elementos.js) -->
+                    <div id="elem-resumen" class="elem-resumen" hidden></div>
+                    <div id="elem-detalle">
+                        <p class="ayuda" style="margin: 0 0 12px;">Marca, modelo, serie y fotos de cada regulador del banco. Se cargan una vez; corregilos si cambió algo.</p>
+                        <div id="lista-elementos" class="lista-items"></div>
+                        <button type="button" id="btn-add-elemento" class="btn btn-outline btn-block">
+                            <i class="fa-solid fa-plus" aria-hidden="true"></i> Agregar unidad
+                        </button>
+                    </div>
+                </section>
+            </div>
+
+            <!-- PASO 4: MEDICIONES (justo antes del reclamo: son las que deciden si hace falta) -->
+            <div class="paso" data-paso="3">
                 <section class="tarjeta">
                     <div class="tarjeta-titulo">
                         <span>Termografía</span>
@@ -491,21 +606,6 @@
                     <div id="lista-ensayos-pat" class="lista-items"></div>
                     <button type="button" id="btn-add-pat" class="btn btn-outline btn-block">
                         <i class="fa-solid fa-plus" aria-hidden="true"></i> Agregar ensayo
-                    </button>
-                </section>
-            </div>
-
-            <!-- PASO 4: EQUIPOS DEL BANCO (datos de placa) -->
-            <div class="paso" data-paso="3">
-                <section class="tarjeta">
-                    <div class="tarjeta-titulo">
-                        <span>Equipos del banco</span>
-                        <span class="chip" id="reg-elem-cuenta">Sin datos</span>
-                    </div>
-                    <p class="ayuda" style="margin: 0 0 12px;">Marca, modelo, serie y fotos de cada regulador del banco. Se cargan una vez; corregilos si cambió algo.</p>
-                    <div id="lista-elementos" class="lista-items"></div>
-                    <button type="button" id="btn-add-elemento" class="btn btn-outline btn-block">
-                        <i class="fa-solid fa-plus" aria-hidden="true"></i> Agregar unidad
                     </button>
                 </section>
             </div>
@@ -817,8 +917,8 @@
             <h3 class="modal-title" id="titulo-logout">Cerrar sesión</h3>
             <p class="modal-text" id="logout-texto">Vas a tener que ingresar tu usuario y contraseña de nuevo.</p>
             <div class="modal-actions">
-                <button type="button" class="btn-modal-cancel" data-accion="cancelar-logout">Cancelar</button>
-                <button type="button" class="btn-modal-confirm" data-accion="confirmar-logout">Cerrar sesión</button>
+                <button type="button" class="btn btn-ghost" data-accion="cancelar-logout">Cancelar</button>
+                <button type="button" class="btn btn-danger" data-accion="confirmar-logout">Cerrar sesión</button>
             </div>
         </div>
     </div>
@@ -845,10 +945,22 @@
             <label class="check-clave"><input type="checkbox" id="clave-mostrar"> Mostrar contraseñas</label>
             <p class="login-error" id="clave-error" role="alert"></p>
             <div class="modal-actions">
-                <button type="button" class="btn-modal-cancel" data-accion="cancelar-clave">Cancelar</button>
-                <button type="submit" class="btn-modal-confirm" id="btn-guardar-clave">Guardar</button>
+                <button type="button" class="btn btn-ghost" data-accion="cancelar-clave">Cancelar</button>
+                <button type="submit" class="btn btn-primary" id="btn-guardar-clave">Guardar</button>
             </div>
         </form>
+    </div>
+
+    <!-- MODAL: CONFIRMAR (lo usa confirmar() de ui.js; por ejemplo, antes de descartar un formulario) -->
+    <div id="modal-confirmar" class="modal-overlay" role="alertdialog" aria-labelledby="titulo-confirmar" aria-describedby="texto-confirmar">
+        <div class="modal-card">
+            <h3 class="modal-title" id="titulo-confirmar">¿Descartar lo cargado?</h3>
+            <p class="modal-text" id="texto-confirmar"></p>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-ghost" id="btn-confirmar-no">Cancelar</button>
+                <button type="button" class="btn btn-danger" id="btn-confirmar-si">Aceptar</button>
+            </div>
+        </div>
     </div>
 
     <!-- NOTIFICACIONES -->
@@ -865,6 +977,6 @@
     <script src="/static/vendor/leaflet-1.9.4/leaflet.js"></script>
     <script src="/static/vendor/markercluster-1.5.3/leaflet.markercluster.js"></script>
     <!-- Nuestro JS -->
-    <script type="module" src="/static/js/app.js?v=128"></script>
+    <script type="module" src="/static/js/app.js?v=138"></script>
 </body>
 </html>

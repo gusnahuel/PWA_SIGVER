@@ -16,19 +16,21 @@
  *   mediciones.js  termografías y ensayos PAT del regulador
  *   elementos.js   equipos del banco (datos de placa) del regulador
  *   reclamos.js    lista de reclamos y envío de evidencia
+ *   alta-equipo.js alta de ETC y reguladores (solo jefes, desde el celular)
  *   sync.js        cola offline y sincronización automática
  *   actualizaciones.js  service worker y aviso de versión nueva
  */
-import { cerrarMenu, cerrarPaneles, iniciarSegmentados, marcarNav, registrarAcciones, setStatus } from './ui.js?v=128';
-import { haySesion, ocultarLogin, restaurarSesion } from './sesion.js?v=128';
-import { iniciarMapa } from './mapa.js?v=128';
-import { cargarFallas } from './verificacion-etc.js?v=128';
-import { cargarPuntosTermografia } from './mediciones.js?v=128';
-import { iniciarAvisoReclamos } from './reclamos.js?v=128';
-import { actualizarContadorPendientes, iniciarSincronizacion } from './sync.js?v=128';
-import { registrarServiceWorker } from './actualizaciones.js?v=128';
-import './busqueda.js?v=128';
-import './verificacion-regulador.js?v=128';
+import { cerrarMenu, cerrarPaneles, iniciarSegmentados, marcarNav, registrarAcciones, setStatus } from './ui.js?v=138';
+import { haySesion, ocultarLogin, restaurarSesion } from './sesion.js?v=138';
+import { iniciarMapa } from './mapa.js?v=138';
+import { cargarFallas } from './verificacion-etc.js?v=138';
+import { cargarPuntosTermografia } from './mediciones.js?v=138';
+import { iniciarAvisoReclamos } from './reclamos.js?v=138';
+import { cargarAlimentadores } from './alta-equipo.js?v=138';
+import { actualizarContadorPendientes, iniciarSincronizacion, obtenerPendientesPropios } from './sync.js?v=138';
+import { registrarServiceWorker } from './actualizaciones.js?v=138';
+import './busqueda.js?v=138';
+import './verificacion-regulador.js?v=138';
 
 registrarAcciones({
     'ir-mapa': () => {
@@ -38,21 +40,75 @@ registrarAcciones({
     },
 });
 
+// Versión de la PWA = el ?v= con que se cargó este archivo (lo sube scripts/version.sh)
+const VERSION_APP = new URL(import.meta.url).searchParams.get('v') || '-';
+document.querySelectorAll('.version-app').forEach((el) => { el.textContent = `Versión ${VERSION_APP}`; });
+
+// "2 verificaciones y 1 equipo sin enviar": que nadie se olvide de sincronizar.
+// Exportada solo para poder probarla en el navegador.
+export async function avisarPendientesEnLaCarga() {
+    const aviso = document.getElementById('carga-pendientes');
+    let pendientes = [];
+    try {
+        pendientes = await obtenerPendientesPropios();
+    } catch (err) {
+        console.warn('No se pudieron leer los pendientes:', err);
+    }
+    if (pendientes.length === 0) {
+        aviso.hidden = true;
+        return false;
+    }
+    const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+    const altas = pendientes.filter((p) => p.tipo === 'alta_etc' || p.tipo === 'alta_regulador').length;
+    const evidencias = pendientes.filter((p) => p.tipo === 'evidencia_reclamo').length;
+    const verificaciones = pendientes.length - altas - evidencias;
+    const partes = [];
+    if (verificaciones) partes.push(plural(verificaciones, 'verificación', 'verificaciones'));
+    if (altas) partes.push(plural(altas, 'equipo nuevo', 'equipos nuevos'));
+    if (evidencias) partes.push(plural(evidencias, 'trabajo de reclamo', 'trabajos de reclamos'));
+    const rechazadas = pendientes.filter((p) => p.estado_sync === 'error').length;
+
+    aviso.replaceChildren();
+    const titulo = document.createElement('strong');
+    const lista = partes.length > 1 ? `${partes.slice(0, -1).join(', ')} y ${partes.at(-1)}` : partes[0];
+    titulo.textContent = `Tenés ${lista} sin enviar`;
+    const detalle = document.createElement('span');
+    detalle.textContent = rechazadas
+        ? (rechazadas === 1
+            ? '1 envío fue rechazado por el servidor: revisalo en Pendientes.'
+            : `${rechazadas} envíos fueron rechazados por el servidor: revisalos en Pendientes.`)
+        : navigator.onLine ? 'Se envían en cuanto termine de cargar.' : 'Se enviarán solas al recuperar señal.';
+    aviso.append(titulo, detalle);
+    aviso.classList.toggle('error', rechazadas > 0);
+    aviso.hidden = false;
+    return true;
+}
+
 async function iniciarApp() {
     const loader = document.getElementById('loading-screen');
+    document.getElementById('carga-estado').textContent = navigator.onLine
+        ? 'Cargando equipos...'
+        : 'Sin conexión: usando los datos guardados en el celular';
     loader.style.display = 'flex';
+    const inicio = Date.now();
+    const hayPendientes = await avisarPendientesEnLaCarga();
     document.getElementById('map').style.display = 'block';
     try {
         await Promise.all([
             iniciarMapa(),
             cargarFallas(),             // catálogos para usar sin señal
             cargarPuntosTermografia(),
+            cargarAlimentadores(),      // solo jefes: formulario de alta de equipos
         ]);
         iniciarAvisoReclamos();   // contador de la navegación y aviso de reclamos nuevos
         actualizarContadorPendientes();
 
-        loader.style.opacity = '0';
-        setTimeout(() => { loader.style.display = 'none'; }, 500);
+        // Con pendientes, la pantalla queda al menos 2,5 s para que se alcance a leer el aviso
+        const espera = hayPendientes ? Math.max(0, 2500 - (Date.now() - inicio)) : 0;
+        setTimeout(() => {
+            loader.style.opacity = '0';
+            setTimeout(() => { loader.style.display = 'none'; }, 500);
+        }, espera);
     } catch (err) {
         console.error('Error:', err);
         setStatus('Error de conexión', true);

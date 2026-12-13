@@ -14,8 +14,29 @@ from .seguridad import MENSAJE_BLOQUEO, esta_bloqueado
 
 
 class LoginAdminForm(AdminAuthenticationForm):
-    """Muestra el motivo cuando el usuario está bloqueado por intentos fallidos
-    (sin esto el admin diría solo "usuario o contraseña incorrectos")."""
+    """
+    Login del admin con los mismos mensajes que la app SIGVER:
+    - bloqueo por intentos fallidos: muestra el motivo;
+    - clave mala: «Usuario o contraseña incorrectos.» (el de Django hablaba de
+      «cuenta de personal» y en español de España);
+    - clave correcta pero sin acceso al admin (técnicos): se le explica por qué
+      no entra, en vez de decirle que la clave está mal.
+    """
+    error_messages = {
+        **AdminAuthenticationForm.error_messages,
+        'invalid_login': 'Usuario o contraseña incorrectos. Revisá que estén bien escritos, '
+                         'con mayúsculas y minúsculas.',
+        'inactive': 'Tu usuario está desactivado. Pedile al administrador de SIGVER que lo revise.',
+        'sin_acceso': 'Tu usuario no tiene acceso a Administración: se usa solo en la app SIGVER. '
+                      'Si lo necesitás, pedíselo al administrador de SIGVER.',
+    }
+
+    def confirm_login_allowed(self, user):
+        if not user.is_active:
+            raise ValidationError(self.error_messages['inactive'], code='inactive')
+        if not user.is_staff:
+            # La clave ya se verificó: decirlo no le revela nada a quien no la sabe
+            raise ValidationError(self.error_messages['sin_acceso'], code='sin_acceso')
 
     def clean(self):
         if self.request is not None and esta_bloqueado(self.request, self.cleaned_data.get('username')):

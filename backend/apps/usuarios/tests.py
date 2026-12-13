@@ -6,7 +6,7 @@ import uuid
 
 from django.contrib.admin.sites import site as admin_site
 from django.contrib.auth.models import Group
-from django.test import RequestFactory, TestCase
+from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -224,6 +224,24 @@ class SeguridadLoginTests(TestCase):
         self.assertContains(res, 'Demasiados intentos fallidos')
         self.assertNotIn('_auth_user_id', self.client.session)
 
+    def test_admin_clave_mala_mensaje_claro(self):
+        res = self.client.post(reverse('admin:login'), {'username': 'tec', 'password': 'mala'})
+        self.assertContains(res, 'Usuario o contraseña incorrectos.')
+        self.assertNotContains(res, 'cuenta de personal')
+
+    def test_admin_usuario_sin_acceso_lo_sabe(self):
+        # El técnico usa la app, no el admin: con su clave correcta se le explica por qué no entra
+        res = self.client.post(reverse('admin:login'), {'username': 'tec', 'password': 'Clave-segura-1'})
+        self.assertContains(res, 'no tiene acceso a Administración')
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_admin_login_sin_mayuscula_automatica_y_con_etiquetas(self):
+        res = self.client.get(reverse('admin:login'))
+        self.assertContains(res, 'autocapitalize="none"')
+        self.assertContains(res, '<label for="id_username"')
+        self.assertContains(res, '<label for="id_password"')
+        self.assertNotContains(res, '{#')   # un comentario de template mal cerrado se ve en la página
+
     def test_rotacion_revoca_el_refresh_anterior(self):
         refresh = self._login('Clave-segura-1').json()['refresh']
         url = reverse('token_refresh')
@@ -294,3 +312,36 @@ class CambiarClaveTests(TestCase):
     def test_sin_sesion_no(self):
         res = self.client.post(self.url, {'actual': 'x', 'nueva': 'y'}, content_type='application/json')
         self.assertEqual(res.status_code, 401)
+
+
+class RestablecerClaveDesdeAdminTests(TestCase):
+    """Cuando admin_eam restablece una contraseña, los celulares con la sesión abierta se desconectan."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.admin = Usuario.objects.create_superuser('jefe_sistema', password='x', rol='admin_eam')
+        self.user = Usuario.objects.create_user('tec', password='Clave-segura-1', rol='tecnico_campo')
+        self.refresh = self.client.post(reverse('token_obtain_pair'),
+                                        {'username': 'tec', 'password': 'Clave-segura-1'},
+                                        content_type='application/json').json()['refresh']
+
+    def _renovar(self):
+        return self.client.post(reverse('token_refresh'), {'refresh': self.refresh},
+                                content_type='application/json')
+
+    def test_restablecer_en_el_admin_cierra_las_sesiones_de_la_app(self):
+        admin_client = Client()
+        admin_client.force_login(self.admin)
+        url = reverse('admin:auth_user_password_change', args=[self.user.pk])
+        res = admin_client.post(url, {'password1': 'Temporal-Nueva-55', 'password2': 'Temporal-Nueva-55',
+                                      'usable_password': 'true'})
+        self.assertEqual(res.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('Temporal-Nueva-55'))
+        self.assertEqual(self._renovar().status_code, 401)
+
+    def test_editar_otros_datos_no_cierra_las_sesiones(self):
+        self.user.first_name = 'Ramón'
+        self.user.save()
+        self.assertEqual(self._renovar().status_code, 200)

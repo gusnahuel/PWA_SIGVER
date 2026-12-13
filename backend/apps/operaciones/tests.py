@@ -311,6 +311,20 @@ class ReclamoValidacionTests(BaseSigverTest):
         self.assertTrue(self.reclamo.foto_evidencia_despues)
         self.assertIsNotNone(self.reclamo.fecha_ejecucion)
 
+    def test_evidencia_cargada_sin_senal_anota_la_hora_del_celular(self):
+        # La hora oficial es la del servidor; la del celular queda en el historial
+        res = self.enviar_a_validacion(capturado_sin_senal='2026-12-09T14:05:00-03:00')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.reclamo.refresh_from_db()
+        self.assertEqual(self.reclamo.estado, 'PENDIENTE_VALIDACION')
+        detalle = self.reclamo.historial.last().detalle
+        self.assertIn('sin señal', detalle)
+        self.assertIn('09/12/2026 14:05', detalle)
+
+    def test_evidencia_con_senal_no_anota_hora_del_celular(self):
+        self.enviar_a_validacion()
+        self.assertNotIn('sin señal', self.reclamo.historial.last().detalle)
+
     def test_sin_foto_se_rechaza(self):
         res = self.enviar_a_validacion(foto_evidencia_despues=None)
         self.assertEqual(res.status_code, 400)

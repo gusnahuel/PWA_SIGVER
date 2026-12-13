@@ -1,10 +1,10 @@
 /**
- * SIGVER - Mediciones del formulario de reguladores (paso 3):
+ * SIGVER - Mediciones del formulario de reguladores (paso 4):
  * termografías y ensayos de puesta a tierra (PAT), con alta, edición y borrado.
  */
-import { fetchConToken } from './api.js?v=128';
-import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=128';
-import { abrirModal, cerrarModal, registrarAcciones } from './ui.js?v=128';
+import { fetchConToken } from './api.js?v=138';
+import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=138';
+import { abrirModal, cerrarModal, confirmar, limpiarErrores, marcarError, registrarAcciones } from './ui.js?v=138';
 
 let termografias = [];
 let indiceEdicionTermografia = -1; // -1 = agregando una nueva
@@ -27,7 +27,7 @@ export function reiniciarMediciones() {
 
 const coma = (n) => String(n).replace('.', ',');
 const CLASE_NIVEL = { 'Nivel 1': 'n1', 'Nivel 2': 'n2', 'Nivel 3': 'n3', 'Nivel 4': 'n4' };
-const COLOR_NIVEL = { 'Nivel 1': 'var(--success)', 'Nivel 2': 'var(--warning)', 'Nivel 3': '#b91c1c', 'Nivel 4': '#b91c1c' };
+const COLOR_NIVEL = { 'Nivel 1': 'var(--success)', 'Nivel 2': 'var(--warning)', 'Nivel 3': 'var(--danger)', 'Nivel 4': 'var(--danger)' };
 
 // ==========================================
 // Termografía
@@ -129,6 +129,7 @@ document.getElementById('btn-add-termografia').addEventListener('click', () => {
     });
     llenarSelectPuntos();
     mostrarNivelEnModal();
+    limpiarErrores(document.getElementById('modal-termografia'));
     abrirModal('modal-termografia');
 });
 
@@ -140,8 +141,16 @@ document.getElementById('btn-guardar-term').addEventListener('click', () => {
     const tempAmb = document.getElementById('term-temp-amb').value;
     const corriente = document.getElementById('term-corriente').value;
 
-    if (!punto || !tempPunto) {
-        alert('Elegí un punto y cargá su temperatura.');
+    const modal = document.getElementById('modal-termografia');
+    limpiarErrores(modal);
+    if (!punto) {
+        const campo = document.getElementById('term-punto');
+        marcarError(campo, 'Elegí el punto que mediste.', [campo]);
+        return;
+    }
+    if (!tempPunto) {
+        const campo = document.getElementById('term-temp-punto');
+        marcarError(campo, 'Falta la temperatura del punto.', [campo]);
         return;
     }
 
@@ -173,11 +182,18 @@ function editarTermografia(index) {
     document.getElementById('term-corriente').value = term.corriente_a ?? '';
     document.getElementById('term-observaciones').value = term.observaciones || '';
     mostrarNivelEnModal();
+    limpiarErrores(document.getElementById('modal-termografia'));
     abrirModal('modal-termografia');
 }
 
-function eliminarTermografia(index) {
-    if (confirm('¿Estás seguro de eliminar esta termografía?')) {
+async function eliminarTermografia(index) {
+    const t = termografias[index];
+    const ok = await confirmar({
+        titulo: '¿Borrar esta termografía?',
+        texto: `Se quita la medición de ${t.punto} de esta verificación.`,
+        aceptar: 'Borrar',
+    });
+    if (ok) {
         termografias.splice(index, 1);
         actualizarListaTermografias();
     }
@@ -208,7 +224,7 @@ function actualizarListaEnsayosPat() {
     } else {
         const conforme = ultimo.resultado === 'CONFORME';
         cuenta.textContent = ultimo.resultado.replace('_', ' ').toLowerCase();
-        cuenta.className = `chip ${conforme ? 'chip-ok' : ultimo.resultado === 'NO_CONFORME' ? 'chip-critica' : 'chip-media'}`;
+        cuenta.className = `chip ${conforme ? 'chip-ok' : ultimo.resultado === 'NO_CONFORME' ? 'chip-peligro' : 'chip-aviso'}`;
         cuenta.style.textTransform = 'capitalize';
     }
 
@@ -271,17 +287,26 @@ document.getElementById('btn-add-pat').addEventListener('click', () => {
     elegirTipoLectura('MEDICION');
     mostrarFotoPat(null);
     document.getElementById('lista-lecturas-modal').innerHTML = '';
+    limpiarErrores(document.getElementById('modal-pat'));
     abrirModal('modal-pat');
 });
 
 document.getElementById('btn-cancelar-pat').addEventListener('click', () => cerrarModal('modal-pat'));
 
-document.getElementById('btn-add-lectura').addEventListener('click', () => {
-    const dist = document.getElementById('pat-lect-dist').value;
-    const val = document.getElementById('pat-lect-val').value;
+// Pasa a la lista la lectura escrita en los campos. Devuelve false si falta algo.
+function agregarLecturaEscrita() {
+    const campoDist = document.getElementById('pat-lect-dist');
+    const campoVal = document.getElementById('pat-lect-val');
+    const dist = campoDist.value;
+    const val = campoVal.value;
+    const fila = document.querySelector('#modal-pat .lecturas-inputs');
+    limpiarErrores(document.querySelector('#modal-pat .lecturas-box'));
     if (!dist || !val) {
-        alert('Completá la distancia y el valor de la lectura.');
-        return;
+        const faltan = [!dist && campoDist, !val && campoVal].filter(Boolean);
+        const mensaje = !dist && !val ? 'Escribí la distancia y el valor, y tocá +.'
+            : !dist ? 'Falta la distancia (m).' : 'Falta el valor (Ω).';
+        marcarError(fila, mensaje, faltan);
+        return false;
     }
     lecturasTemporales.push({
         id_lectura: generarIdLocal('LECT'),
@@ -290,14 +315,23 @@ document.getElementById('btn-add-lectura').addEventListener('click', () => {
         valor_ohm: parseFloat(val),
         observaciones: '',
     });
-    document.getElementById('pat-lect-dist').value = '';
-    document.getElementById('pat-lect-val').value = '';
+    campoDist.value = '';
+    campoVal.value = '';
     actualizarListaTemporalLecturas();
-});
+    return true;
+}
+
+document.getElementById('btn-add-lectura').addEventListener('click', agregarLecturaEscrita);
 
 document.getElementById('btn-guardar-pat').addEventListener('click', () => {
+    // Si dejó una lectura escrita sin tocar +, se agrega sola (es lo que quería)
+    const dist = document.getElementById('pat-lect-dist').value;
+    const val = document.getElementById('pat-lect-val').value;
+    if ((dist || val) && !agregarLecturaEscrita()) return;
     if (lecturasTemporales.length === 0) {
-        alert('Agregá al menos una lectura para guardar el ensayo.');
+        const campo = document.getElementById('pat-lect-dist');
+        marcarError(document.querySelector('#modal-pat .lecturas-inputs'),
+            'Falta al menos una lectura: escribí la distancia y el valor, y tocá +.', [campo]);
         return;
     }
     const temperatura = document.getElementById('pat-temp-amb').value;
@@ -335,11 +369,18 @@ function editarEnsayoPat(index) {
     mostrarFotoPat(fotoPatTemporal);
     lecturasTemporales = [...ensayo.lecturas];
     actualizarListaTemporalLecturas();
+    limpiarErrores(document.getElementById('modal-pat'));
     abrirModal('modal-pat');
 }
 
-function eliminarEnsayoPat(index) {
-    if (confirm('¿Estás seguro de eliminar este ensayo PAT?')) {
+async function eliminarEnsayoPat(index) {
+    const n = ensayosPat[index].lecturas.length;
+    const ok = await confirmar({
+        titulo: '¿Borrar este ensayo PAT?',
+        texto: `Se quitan el ensayo y ${n === 1 ? 'su lectura' : `sus ${n} lecturas`} de esta verificación.`,
+        aceptar: 'Borrar',
+    });
+    if (ok) {
         ensayosPat.splice(index, 1);
         actualizarListaEnsayosPat();
     }

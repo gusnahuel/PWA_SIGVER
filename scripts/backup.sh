@@ -5,7 +5,9 @@
 # con la fecha en el nombre, y borra las copias de más de DIAS_A_GUARDAR días.
 #
 # Uso:            scripts/backup.sh
-# Automático:     ver "Copia de seguridad" en el README (cron)
+# Automático:     scripts/backup.sh --si-falta, cada hora con cron (ver README):
+#                 solo copia si todavía no hay una de hoy, así una PC que estuvo
+#                 apagada o suspendida a la hora de la copia la hace al volver.
 # Otra carpeta:   BACKUP_DIR=/media/disco/sigver scripts/backup.sh
 # ==========================================
 set -euo pipefail
@@ -15,6 +17,10 @@ DESTINO="${BACKUP_DIR:-$PWD/backups}"
 DIAS_A_GUARDAR="${DIAS_A_GUARDAR:-14}"
 FECHA="$(date +%Y-%m-%d_%H%M)"
 mkdir -p "$DESTINO"
+
+if [[ "${1:-}" == "--si-falta" ]] && compgen -G "$DESTINO/sigver_db_$(date +%Y-%m-%d)_*.dump" > /dev/null; then
+    exit 0   # ya hay copia de hoy (sin mensaje, para no llenar el log cada hora)
+fi
 
 echo "[$(date '+%F %T')] Copia de seguridad en $DESTINO"
 

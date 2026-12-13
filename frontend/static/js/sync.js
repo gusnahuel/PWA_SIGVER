@@ -1,12 +1,14 @@
 /**
- * SIGVER - Trabajo sin conexión: cola de verificaciones (IndexedDB), contadores
+ * SIGVER - Trabajo sin conexión: cola de verificaciones, altas de equipos y evidencias de reclamos (IndexedDB), contadores
  * de pendientes, estado de la conexión y sincronización automática.
  */
-import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=128';
-import { fetchConTimeout, describirErrorServidor } from './api.js?v=128';
-import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=128';
-import { estado } from './estado.js?v=128';
-import { agregarElementos, agregarEnsayosPat } from './util.js?v=128';
+import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=138';
+import { fetchConTimeout, describirErrorServidor } from './api.js?v=138';
+import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=138';
+import { estado } from './estado.js?v=138';
+import { agregarElementos, agregarEnsayosPat } from './util.js?v=138';
+import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=138';   // import circular: solo al enviar
+import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=138';   // import circular: solo al enviar
 
 let isSyncing = false;
 let cantidadPendientes = 0;
@@ -68,7 +70,12 @@ export async function actualizarContadorPendientes() {
 // ==========================================
 // Envío de la cola al servidor
 // ==========================================
+const esAlta = (p) => p.tipo === 'alta_etc' || p.tipo === 'alta_regulador';
+const esEvidencia = (p) => p.tipo === 'evidencia_reclamo';
+
 function armarFormData(payload) {
+    if (esAlta(payload)) return armarEnvioAlta(payload);
+    if (esEvidencia(payload)) return armarEnvioEvidencia(payload);
     const formData = new FormData();
     if (payload.tipo === 'regulador') {
         const excluidos = ['tipo', 'foto_frontal', 'foto_entorno', 'foto_control_unico',
@@ -126,28 +133,38 @@ export async function sincronizarPendientes(esManual = false) {
             showToast(`${resueltosViejos.length} reclamo(s) marcados sin señal deben finalizarse de nuevo con foto.`, 'warning');
         }
 
-        // 2. Verificaciones. Las rechazadas por el servidor (estado 'error')
-        // solo se reintentan manualmente.
+        // 2. Altas, verificaciones y evidencias de reclamos. Las rechazadas por el
+        // servidor (estado 'error') solo se reintentan manualmente. Las altas van
+        // primero (así el equipo ya existe cuando llegan sus verificaciones); el
+        // resto, en el orden en que se cargó: «Iniciar trabajo» antes que «Finalizar».
         const pendientes = (await obtenerPendientesPropios())
-            .filter((p) => esManual || p.estado_sync !== 'error');
+            .filter((p) => esManual || p.estado_sync !== 'error')
+            .sort((a, b) => (esAlta(b) - esAlta(a)) || ((a.timestamp_local || 0) - (b.timestamp_local || 0)));
 
         if (pendientes.length > 0) {
-            if (esManual) showToast(`Sincronizando ${pendientes.length} verificaciones...`, 'warning');
+            if (esManual) showToast(`Sincronizando ${pendientes.length} pendiente${pendientes.length === 1 ? '' : 's'}...`, 'warning');
             datosSincronizados = true;
         }
 
         for (const payload of pendientes) {
-            const { endpoint, formData } = armarFormData(payload);
-            const res = await fetchConTimeout(endpoint, { method: 'POST', body: formData }, 30000);
+            const { endpoint, formData, metodo = 'POST' } = armarFormData(payload);
+            const res = await fetchConTimeout(endpoint, { method: metodo, body: formData }, 30000);
             if (res.ok) {
                 // 201 = creada; 200 = ya existía (reenvío idempotente por client_uuid)
+                if (esAlta(payload)) avisarEquipoAgregado(await res.json());
                 await eliminarDeOutbox(payload.client_uuid);
-            } else if (res.status === 400 || res.status === 403) {
+            } else if (esEvidencia(payload) && [400, 403, 404].includes(res.status) && await evidenciaYaAplicada(payload)) {
+                // Ya había llegado (se cortó la respuesta la vez anterior): nada que reintentar
+                await eliminarDeOutbox(payload.client_uuid);
+            } else if (res.status === 400 || res.status === 403 || (esEvidencia(payload) && res.status === 404)) {
                 // Queda guardada y marcada para revisión (antes se perdía sin aviso)
                 const detalle = await describirErrorServidor(res);
                 console.error('[Sync] Rechazada por el servidor:', payload.client_uuid, detalle);
                 await guardarVerificacionOffline({ ...payload, estado_sync: 'error', ultimo_error: detalle });
-                showToast(`Una verificación fue rechazada: ${detalle}`, 'error');
+                const que = esAlta(payload) ? 'No se pudo agregar un equipo guardado sin señal'
+                    : esEvidencia(payload) ? 'No se pudo enviar la evidencia de un reclamo guardada sin señal'
+                        : 'Una verificación fue rechazada';
+                showToast(`${que}: ${detalle}`, 'error');
             }
         }
 
@@ -162,6 +179,8 @@ export async function sincronizarPendientes(esManual = false) {
     } finally {
         isSyncing = false;
         actualizarContadorPendientes();
+        // Los reclamos muestran lo que quedó en la cola: que se actualicen
+        if (datosSincronizados) window.dispatchEvent(new CustomEvent('sigver:cola-enviada'));
     }
 }
 

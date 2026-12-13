@@ -46,7 +46,7 @@ class Usuario(AbstractUser):
         'inventario.Agencia',
         blank=True,
         related_name='usuarios_asignados',
-        help_text='Agencias que este usuario puede ver (técnicos y supervisores)',
+        help_text='Agencias que este usuario puede ver. Vacío = todo el departamento (jefes y técnicos del Depto. de Operación de Distribución). Si se marca alguna, solo ve esas.',
     )
 
     class Meta:
@@ -62,8 +62,23 @@ class Usuario(AbstractUser):
         # y admin_eam entran; técnicos y consulta usan solo la PWA.
         from .permisos import ROLES_CON_ADMIN
         self.is_staff = self.is_superuser or self.rol in ROLES_CON_ADMIN
+        # set_password() deja la clave nueva en _password hasta guardar
+        cambio_clave = self._password is not None and not self._state.adding
         super().save(*args, **kwargs)
         self.sincronizar_grupos()
+        if cambio_clave:
+            self.cerrar_sesiones_de_la_app()
+
+    def cerrar_sesiones_de_la_app(self):
+        """
+        Revoca todas las sesiones de la PWA (refresh tokens): al cambiar o
+        restablecer la contraseña, ningún celular sigue conectado con la clave vieja.
+        Cada celular se desconecta cuando vence su token de acceso (máx. 60 min).
+        Las sesiones del admin las cierra Django solo al cambiar la contraseña.
+        """
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+        for token in OutstandingToken.objects.filter(user=self).exclude(blacklistedtoken__isnull=False):
+            BlacklistedToken.objects.get_or_create(token=token)
 
     def sincronizar_grupos(self):
         """Pone o quita al usuario del grupo de supervisores según su rol."""

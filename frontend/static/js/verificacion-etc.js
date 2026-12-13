@@ -2,16 +2,16 @@
  * SIGVER - Verificación de ETC (equipo telecomandado): formulario simple con
  * foto, fallas y reclamo opcional. Si no hay señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=128';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=128';
-import { estado } from './estado.js?v=128';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=128';
-import { comprimirImagen, generarIdLocal, generarUUID } from './util.js?v=128';
+import { guardarVerificacionOffline } from './db.js?v=138';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=138';
+import { estado } from './estado.js?v=138';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=138';
+import { comprimirImagen, generarIdLocal, generarUUID } from './util.js?v=138';
 import {
     abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio,
-    repintarSegmentados, showToast,
-} from './ui.js?v=128';
-import { actualizarContadorPendientes } from './sync.js?v=128';
+    marcarPanelGuardado, protegerPanel, repintarSegmentados, showToast,
+} from './ui.js?v=138';
+import { actualizarContadorPendientes } from './sync.js?v=138';
 
 let equipoSeleccionadoId = null;
 let posicionActual = () => null;   // GPS del formulario abierto (ver gps.js)
@@ -110,7 +110,8 @@ document.getElementById('verif-foto').addEventListener('change', (e) => {
     reader.readAsDataURL(file);
 });
 
-document.getElementById('btn-cerrar-sheet').addEventListener('click', () => cerrarPanel('sheet-verificacion'));
+// La X (.btn-close) la maneja ui.js: pregunta antes de descartar
+protegerPanel('sheet-verificacion', { form: document.getElementById('form-verificacion') });
 
 document.getElementById('verif-tiene-inconveniente').addEventListener('change', (e) => {
     const conFalla = e.target.value === 'si';
@@ -177,7 +178,7 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
         });
 
         if (res.ok) {
-            showToast('Verificación ETC guardada correctamente', 'success');
+            showToast('Verificación ETC guardada.', 'success');
             guardadoExitoso = true;
         } else {
             // Error de datos/permisos: guardarlo offline solo haría que se pierda al sincronizar
@@ -194,7 +195,8 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
             await guardarVerificacionOffline({
                 ...datos, fallas: fallasSeleccionadas, foto: fotoArchivo, propietario: estado.usuario?.id,
             });
-            showToast('Guardado en el celular. Se enviará al recuperar señal.', 'warning');
+            // Sin señal, guardar en el celular ES el resultado esperado: se avisa como éxito
+            showToast('Guardada en el celular. Se envía sola al recuperar señal.', 'success');
             actualizarContadorPendientes();
             guardadoExitoso = true;
         } catch (dbErr) {
@@ -204,6 +206,9 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
     } finally {
         btnGuardar.disabled = false;
         btnGuardar.textContent = 'Guardar verificación';
-        if (guardadoExitoso) setTimeout(() => cerrarPanel('sheet-verificacion'), 2000);
+        if (guardadoExitoso) {
+            marcarPanelGuardado('sheet-verificacion');
+            setTimeout(() => cerrarPanel('sheet-verificacion'), 2000);
+        }
     }
 });

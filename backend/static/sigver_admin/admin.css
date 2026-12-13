@@ -190,6 +190,15 @@ body { font-family: var(--bs-body-font-family); background: var(--sg-fondo) !imp
 #change-list-filters .form-select, #change-list-filters .select2-container { min-width: 170px; }
 .change-list-actions select { border-radius: 10px; }
 
+/* Contraseña en «Añadir usuario»: Django no le pone .form-control y quedaba como una caja suelta */
+.app-content form input[type=password]:not(.form-control) {
+    display: block; width: 100%; padding: .375rem .75rem; font: inherit; color: var(--sg-texto);
+    background: var(--sg-superficie); border: 1px solid var(--sg-borde); border-radius: 10px;
+}
+.app-content form input[type=password]:not(.form-control):focus {
+    outline: 0; border-color: var(--sg-azul); box-shadow: 0 0 0 3px rgba(var(--bs-primary-rgb), .18);
+}
+
 /* Pestañas de las fichas */
 .nav-tabs { border-bottom: 1px solid var(--sg-borde); gap: 4px; }
 .nav-tabs .nav-link { border: 0; border-bottom: 3px solid transparent; color: var(--sg-texto-2); font-weight: 600; }
@@ -200,8 +209,8 @@ body { font-family: var(--bs-body-font-family); background: var(--sg-fondo) !imp
 .form-group label, .form-row label, .col-form-label { color: var(--sg-texto-2); font-weight: 600; font-size: .88rem; }
 .help, .helptext, .form-text { color: var(--sg-texto-3) !important; }
 fieldset .description, .card-body > .description {
-    background: var(--sg-azul-suave); border-left: 4px solid var(--sg-amarillo);
-    padding: .7rem 1rem; border-radius: 8px; color: var(--sg-texto); margin-bottom: 1rem;
+    background: var(--sg-azul-suave);
+    padding: .7rem 1rem; border-radius: 10px; color: var(--sg-texto); margin-bottom: 1rem;
 }
 
 .callout, .alert { border-radius: 12px; }
@@ -268,7 +277,8 @@ fieldset .description, .card-body > .description {
 .sg-bandeja {
     --tono: var(--sg-info); --tono-bg: var(--sg-info-bg);
     display: flex; align-items: center; gap: 14px; padding: 18px; text-decoration: none;
-    background: var(--sg-superficie); border: 1px solid var(--sg-borde); border-left: 5px solid var(--tono);
+    /* El tono lo lleva el ícono (y la cifra cuando hay pendientes), no una franja lateral */
+    background: var(--sg-superficie); border: 1px solid var(--sg-borde);
     border-radius: var(--sg-radio); box-shadow: var(--sg-sombra); color: var(--sg-texto);
     transition: box-shadow .15s, transform .15s;
 }
@@ -284,6 +294,7 @@ fieldset .description, .card-body > .description {
 }
 .sg-bandeja-cuerpo { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .sg-bandeja-cantidad { font-size: 1.75rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.sg-bandeja:not(.sg-vacia) .sg-bandeja-cantidad { color: var(--tono); }
 .sg-bandeja-titulo { font-weight: 600; font-size: .92rem; }
 .sg-bandeja-ayuda { font-size: .78rem; color: var(--sg-texto-3); }
 .sg-bandeja-flecha { color: var(--sg-texto-3); font-size: .8rem; }
@@ -393,6 +404,42 @@ a.sg-fila:hover { background: var(--sg-azul-suave); color: var(--sg-texto); }
     #jazzy-navbar form { display: none !important; }
     .app-content-header h3 { font-size: 1.3rem; }
     .sg-columnas { grid-template-columns: 1fr; }
+
+    /* La barra lateral cerrada queda fuera de pantalla, pero su sombra asomaba en el borde izquierdo */
+    body:not(.sidebar-open) .app-sidebar { box-shadow: none !important; }
+
+    /* Migas: a la izquierda y en una línea que se puede cortar, no partidas y pegadas a la derecha */
+    .app-content-header .breadcrumb { justify-content: flex-start; float: none !important; font-size: .85rem; line-height: 1.5 !important; margin-top: 4px; }
+    .app-content-header .breadcrumb-item { line-height: 1.5 !important; }
+    .app-content-header .row > [class*="col-"] { width: 100%; }
+
+    /* Formularios: Jazzmin anida tarjeta dentro de tarjeta con 48 px de relleno (p-5);
+       en 390 px eso dejaba los campos corridos a la derecha y el texto largo salía de la pantalla. */
+    .app-content form .card .card { border: 0 !important; box-shadow: none !important; background: transparent !important; }
+    .app-content form .card .card > .card-header { padding: 0 0 12px; }
+    .app-content form .card .card .card-body,
+    .app-content form .card .card-body.p-5,
+    .app-content form .card .p-5 { padding: 0 !important; }
+    .app-content form .card > .card-body { padding: 16px; }
+    .app-content form .card-header { padding: 14px 16px; }
+    .app-content .form-group .row > [class*="col-"] { width: 100%; }
+    .app-content form input:not([type=checkbox]):not([type=radio]),
+    .app-content form select:not(.select2-hidden-accessible),
+    .app-content form textarea,
+    .app-content form .select2-container { width: 100% !important; max-width: 100%; }
+    .app-content form textarea { min-height: 120px; }
+    /* Lupa / ojo junto al select: que el select ceda lugar en vez de empujarlo */
+    .app-content .related-widget-wrapper { display: flex; align-items: center; gap: 6px; }
+    .app-content .related-widget-wrapper > select,
+    .app-content .related-widget-wrapper > .select2-container { flex: 1; min-width: 0; }
+
+    /* Filtros de la lista: todos del mismo ancho, uno por línea */
+    #changelist-search .form-group, #changelist-search select:not(.select2-hidden-accessible),
+    #changelist-search .select2-container { width: 100% !important; max-width: 100%; }
+    #changelist-search .input-group { width: 100%; }
+
+    /* Botonera de guardar: botones a lo ancho, fáciles de tocar */
+    .submit-row, #jazzy-actions .btn { width: 100%; }
 }
 
 /* Historial del reclamo (inline de solo lectura) */
@@ -471,3 +518,14 @@ a.sg-fila:hover { background: var(--sg-azul-suave); color: var(--sg-texto); }
 /* Terminado o esperando validación: no se reasigna (se ve, pero apagado) */
 #result_list select:disabled { opacity: .5; cursor: not-allowed; background-image: none; }
 #result_list thead th { white-space: normal; vertical-align: bottom; }
+
+/* Login: botón «mostrar contraseña» y ayuda */
+.sg-ver-clave { cursor: pointer; }
+.sg-ver-clave:focus-visible { outline: 2px solid #0d6efd; outline-offset: -2px; }
+.sg-login-ayuda { margin: 16px 0 0; font-size: 13px; color: var(--sg-texto-2); text-align: center; line-height: 1.5; }
+/* Etiquetas visibles (antes solo había texto de ejemplo, que parecía un dato cargado) */
+.login-box .callout { margin-bottom: 16px; }
+.sg-login-etiqueta { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 700; color: var(--sg-texto); }
+
+/* Texto de ayuda arriba de un formulario (p. ej. «Añadir usuario») */
+.sg-nota-form { margin: 0 0 16px; color: var(--sg-texto-2); font-size: .9rem; }

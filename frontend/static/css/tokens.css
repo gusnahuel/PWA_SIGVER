@@ -39,6 +39,22 @@
     --neutral: #475569;
     --neutral-soft: #e2e8f0;
 
+    /* Qué tono lleva cada cosa (igual en la PWA y en el admin; ver DESIGN.md):
+         Reclamo   abierto / asignado → info · en proceso → warning
+                   en validación → pending · cerrado → success · rechazado → neutral
+         Prioridad crítica → danger · alta → warning · media → info · baja → neutral
+         Plazo     vencido → danger · vence en < 24 h → warning · con tiempo → neutral
+         Sitio     normal → success · observado → warning · crítico / fuera de servicio → danger
+         Guardado en el celular, sin enviar → amarillo ANDE suave (--ande-yellow-soft)
+       El amarillo ANDE NO es un estado: es marca y «pendiente de envío». */
+
+    /* Mapa: marcadores y leyenda */
+    --mapa-etc-cerrado: #1e88e5;
+    --mapa-etc-abierto: var(--ande-yellow);
+    --mapa-regulador: var(--teal);
+    --mapa-problema: #dc2626;
+    --mapa-yo: #0ea5e9;         /* mi ubicación */
+
     /* Forma */
     --radius-sm: 10px;
     --radius-md: 14px;

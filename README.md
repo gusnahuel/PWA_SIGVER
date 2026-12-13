@@ -19,13 +19,17 @@ PWA offline-first para la verificación en campo de equipos telecomandados (ETC)
 - **Contenedores:** Docker + Docker Compose + Nginx
 
 ## 📁 Estructura
-sigver/
-├── backend/ # API Django
-├── frontend/ # PWA
-├── nginx/ # Configuración del proxy inverso
-└── docs/ # Documentación y decisiones arquitectónicas
 
-text
+```
+sigver/
+├── backend/   # API Django
+├── frontend/  # PWA
+├── nginx/     # Configuración del proxy inverso
+├── scripts/   # Certificado local, ngrok, versión de la PWA, copia de seguridad
+└── docs/      # Documentación y decisiones arquitectónicas
+```
+
+El sistema de diseño (colores, estados, componentes, cómo se escribe) está en [DESIGN.md](DESIGN.md).
 
 ## 🚀 Arranque (desarrollo)
 
@@ -104,11 +108,12 @@ scripts/version.sh   # sube el ?v= en todos los archivos y corre collectstatic
 las fotos (`sigver_media_<fecha>.tar.gz`). Comprueba que la copia de la base se pueda leer
 y borra las de más de 14 días. La carpeta `backups/` está en `.gitignore`.
 
-**Automática, todos los días** (`crontab -e` y agregar la línea; la PC tiene que estar
-prendida a esa hora):
+**Automática, una vez por día** (`crontab -e` y agregar la línea). Corre cada hora pero
+con `--si-falta` solo copia si todavía no hay una de hoy: si la PC estaba apagada o
+suspendida, la copia se hace en la primera hora en que esté prendida.
 
 ```
-30 12 * * * /ruta/a/sigver/scripts/backup.sh >> /ruta/a/sigver/backups/backup.log 2>&1
+0 * * * * /ruta/a/sigver/scripts/backup.sh --si-falta >> /ruta/a/sigver/backups/backup.log 2>&1
 ```
 
 Una copia en el mismo disco no sirve si el disco se rompe: copiar `backups/` de vez en
@@ -125,38 +130,34 @@ docker compose start web
 docker compose exec -T web tar xzf - -C /app < backups/sigver_media_<fecha>.tar.gz
 ```
 
-Documentación y decisiones arquitectónicas
+### Registro de errores
 
-text
+`backend/logs/errores.log` guarda, con fecha, usuario y dirección del pedido:
 
-## 🚀 Arranque (desarrollo)
+- los **errores del servidor** (500), con el detalle técnico completo;
+- los **envíos rechazados**: verificaciones o altas de equipos con datos inválidos.
+
+Sobrevive a los reinicios de los contenedores (está en la carpeta del proyecto) y no
+se sube a git. Durante el piloto conviene mirarlo cada mañana:
 
 ```bash
-# 1. Copiar variables de entorno
-cp .env.example .env
+grep "^$(date +%F)" backend/logs/errores.log      # lo de hoy
+tail -n 50 backend/logs/errores.log                # lo último
+```
 
-# 2. Levantar contenedores
-docker compose up -d --build
+Ejemplo de línea:
+`2026-12-02 09:14:31 WARNING [rmartinez] POST /api/operaciones/verificaciones-etc/ | apps.operaciones.views: Verificación rechazada ...`
 
-# 3. Aplicar migraciones
-docker compose exec web python manage.py migrate
+## 📚 Documentación
 
-# 4. Crear superusuario
-docker compose exec web python manage.py createsuperuser
+- `docs/ARQUITECTURA.md`: decisiones arquitectónicas
+- `docs/PROGRESO.md`: checklist de avance
 
-# 5. Acceder
-# API:      http://localhost:8000/api/
-# Admin:    http://localhost:8000/admin/
-# PWA:      http://localhost/
+## 🔐 Roles del sistema
 
-Documentación
-docs/ARQUITECTURA.md — decisiones arquitectónicas
-
-docs/PROGRESO.md — checklist de avance
-
-🔐 Roles del sistema
-
-tecnico_campo	Verifica equipos, registra problemas
-supervisor_zona	Supervisa su zona, cierra reclamos
-admin_eam	Administrador total
-consulta	Solo lectura
+| Rol | Qué hace |
+|---|---|
+| `tecnico_campo` | Verifica equipos desde el celular y registra problemas |
+| `supervisor_zona` | Supervisa, asigna y cierra reclamos. Sin agencias asignadas ve todo el departamento |
+| `admin_eam` | Administrador total |
+| `consulta` | Solo lectura |

@@ -1,16 +1,20 @@
 /**
  * SIGVER - Reclamos: lista por pestañas (con caché para ver sin señal) y
  * envío de la evidencia del técnico para que el supervisor valide en el admin.
+ * Sin señal, la evidencia (foto, GPS, observaciones) se guarda en la cola del
+ * celular y se envía sola, igual que las verificaciones.
  */
-import { estado } from './estado.js?v=128';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=128';
-import { comprimirImagen, escapeHtml } from './util.js?v=128';
+import { estado } from './estado.js?v=138';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=138';
+import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=138';
+import { guardarVerificacionOffline } from './db.js?v=138';
+import { actualizarContadorPendientes, obtenerPendientesPropios } from './sync.js?v=138';   // import circular: solo en funciones
 import {
     abrirModal, abrirPanel, cerrarMenu, cerrarModal, esEscritorio, marcarNav, menuAbierto, ponerBadge,
     registrarAcciones, showToast,
-} from './ui.js?v=128';
-import { esGestor } from './sesion.js?v=128';
-import { cerrarTarjetaEquipo } from './mapa.js?v=128';
+} from './ui.js?v=138';
+import { esGestor } from './sesion.js?v=138';
+import { cerrarTarjetaEquipo } from './mapa.js?v=138';
 
 const GRUPOS_RECLAMOS = {
     abiertos: ['ABIERTO', 'ASIGNADO'],
@@ -23,10 +27,21 @@ const TEXTO_VACIO = {
     proceso: 'No hay reclamos en proceso.',
     cerrados: 'Todavía no hay reclamos cerrados.',
 };
-const CLASE_PRIORIDAD = { CRITICA: 'chip-critica', ALTA: 'chip-alta', MEDIA: 'chip-media', BAJA: 'chip-baja' };
+// Tonos: la misma tabla que el admin (ver tokens.css)
+const CLASE_PRIORIDAD = { CRITICA: 'chip-peligro', ALTA: 'chip-aviso', MEDIA: 'chip-info', BAJA: 'chip-neutro' };
+const NOMBRE_ESTADO = {
+    ABIERTO: 'Abierto', ASIGNADO: 'Asignado', EN_PROCESO: 'En proceso',
+    PENDIENTE_VALIDACION: 'En validación', CERRADO: 'Cerrado', RECHAZADO: 'Rechazado',
+};
+const CLASE_ESTADO = {
+    ABIERTO: 'chip-info', ASIGNADO: 'chip-info', EN_PROCESO: 'chip-aviso',
+    PENDIENTE_VALIDACION: 'chip-pendiente', CERRADO: 'chip-ok', RECHAZADO: 'chip-neutro',
+};
 const TEXTO_PRIORIDAD = { CRITICA: 'Crítica', ALTA: 'Alta', MEDIA: 'Media', BAJA: 'Baja' };
 
 let ultimosReclamos = [];
+// Evidencias guardadas en el celular que todavía no llegaron al servidor: reclamo id -> envío en cola
+let evidenciasEnCola = new Map();
 let pestanaReclamos = 'abiertos';
 let reclamoAValidarId = null;
 
@@ -36,6 +51,7 @@ let reclamoAValidarId = null;
 export async function cargarMisReclamos({ silencioso = false } = {}) {
     const contenedor = document.getElementById('lista-reclamos');
     if (!silencioso) contenedor.innerHTML = '<div class="empty-state">Buscando reclamos...</div>';
+    await leerEvidenciasEnCola();
 
     // Sin internet: lo último guardado en el celular
     if (!navigator.onLine) {
@@ -120,7 +136,8 @@ export async function revisarReclamosNuevos() {
     }
 }
 
-export function iniciarAvisoReclamos() {
+export async function iniciarAvisoReclamos() {
+    await leerEvidenciasEnCola();
     revisarReclamosNuevos();
     if (avisoIniciado) return;
     avisoIniciado = true;
@@ -144,7 +161,7 @@ function actualizarContador(reclamos) {
 function htmlReclamo(r) {
     const prioridad = (r.prioridad || '').toUpperCase();
     const enValidacion = r.estado === 'PENDIENTE_VALIDACION';
-    const estadoTexto = enValidacion ? 'en validación' : (r.estado || '').replace(/_/g, ' ').toLowerCase();
+    const estadoTexto = NOMBRE_ESTADO[r.estado] || r.estado || '';
     const fecha = r.fecha_reclamo ? new Date(r.fecha_reclamo).toLocaleDateString('es-PY') : '';
     const plazo = htmlPlazo(r);
     const equipo = r.equipo_nro ? `<span class="reclamo-equipo">ETC ${escapeHtml(r.equipo_nro)}</span>` : '';
@@ -160,7 +177,17 @@ function htmlReclamo(r) {
 
     let pie = '';
     const esMio = r.responsable_asignado && r.responsable_asignado === estado.usuario?.personal_id;
-    if (enValidacion) {
+    const enCola = r._enCola === 'finalizar'
+        ? '<div class="popup-nota aviso"><i class="fa-solid fa-mobile-screen" aria-hidden="true"></i> Guardado en el celular: se envía a validación al recuperar señal.</div>'
+        : r._enCola === 'iniciar'
+            ? '<div class="popup-nota aviso"><i class="fa-solid fa-mobile-screen" aria-hidden="true"></i> Inicio guardado en el celular: se envía al recuperar señal.</div>'
+            : '';
+    const rechazadoEnvio = r._envioRechazado
+        ? `<div class="popup-nota aviso"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> No se pudo enviar lo guardado sin señal: ${escapeHtml(r._envioRechazado)}</div>`
+        : '';
+    if (r._enCola === 'finalizar') {
+        pie = '';
+    } else if (enValidacion) {
         pie = '<div class="popup-nota"><i class="fa-solid fa-user-check" aria-hidden="true"></i> Esperando que el supervisor lo valide.</div>';
     } else if (esMio && r.estado === 'EN_PROCESO') {
         pie = `<button type="button" class="btn btn-success btn-block solo-campo" data-accion="finalizar-reclamo" data-id="${escapeHtml(r.id)}">
@@ -176,7 +203,7 @@ function htmlReclamo(r) {
         <article class="reclamo-card">
             <div class="reclamo-meta">
                 <span class="chip ${CLASE_PRIORIDAD[prioridad] || ''}">${prioridad === 'CRITICA' ? '<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>' : ''}${escapeHtml(TEXTO_PRIORIDAD[prioridad] || prioridad)}</span>
-                <span class="chip ${enValidacion ? 'chip-sync' : ''}" style="text-transform: capitalize;">${enValidacion ? '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>' : ''}${escapeHtml(estadoTexto)}</span>
+                <span class="chip ${CLASE_ESTADO[r.estado] || ''}">${enValidacion ? '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>' : ''}${escapeHtml(estadoTexto)}</span>
                 ${plazo}
                 <span class="reclamo-fecha">${escapeHtml(fecha)}</span>
             </div>
@@ -184,7 +211,7 @@ function htmlReclamo(r) {
                 <div class="reclamo-titulo">${equipo}${escapeHtml(r.id_reclamo)}</div>
                 <div class="reclamo-desc">${escapeHtml(r.descripcion)}</div>
             </div>
-            ${aviso}${rechazo}
+            ${aviso}${rechazo}${enCola}${rechazadoEnvio}
             ${pie}
         </article>`;
 }
@@ -204,9 +231,9 @@ function htmlPlazo(r) {
     if (!r.fecha_limite || !ESTADOS_CON_PLAZO.includes(r.estado)) return '';
     const restante = new Date(r.fecha_limite) - Date.now();
     if (restante < 0) {
-        return `<span class="chip chip-critica"><i class="fa-solid fa-hourglass-end" aria-hidden="true"></i>Vencido hace ${textoDuracion(-restante)}</span>`;
+        return `<span class="chip chip-peligro"><i class="fa-solid fa-hourglass-end" aria-hidden="true"></i>Vencido hace ${textoDuracion(-restante)}</span>`;
     }
-    const clase = restante < 86400000 ? 'chip-alta' : '';
+    const clase = restante < 86400000 ? 'chip-aviso' : 'chip-neutro';
     return `<span class="chip ${clase}"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>Vence en ${textoDuracion(restante)}</span>`;
 }
 
@@ -220,11 +247,32 @@ function ultimaDevolucion(r) {
     return null;
 }
 
-function renderizarListaReclamos(reclamos) {
+// Lee de la cola las evidencias sin enviar (la última de cada reclamo manda)
+async function leerEvidenciasEnCola() {
+    try {
+        const cola = (await obtenerPendientesPropios())
+            .filter((p) => p.tipo === 'evidencia_reclamo')
+            .sort((a, b) => a.timestamp_local - b.timestamp_local);
+        evidenciasEnCola = new Map(cola.map((p) => [String(p.reclamo_id), p]));
+    } catch (err) {
+        console.warn('[Reclamos] No se pudo leer la cola:', err);
+    }
+}
+
+// Cómo se ve el reclamo en este celular: con lo que ya se hizo sin señal
+function conEvidenciaEnCola(r) {
+    const envio = evidenciasEnCola.get(String(r.id));
+    if (!envio) return r;
+    if (envio.estado_sync === 'error') return { ...r, _envioRechazado: envio.ultimo_error || 'el servidor lo rechazó' };
+    return { ...r, estado: envio.estado, _enCola: envio.modo };
+}
+
+function renderizarListaReclamos(reclamosServidor) {
     const contenedor = document.getElementById('lista-reclamos');
     const sub = document.getElementById('reclamos-sub');
 
-    ultimosReclamos = reclamos;
+    const reclamos = reclamosServidor.map(conEvidenciaEnCola);
+    ultimosReclamos = reclamosServidor;
     const contar = (grupo) => reclamos.filter((r) => GRUPOS_RECLAMOS[grupo].includes(r.estado)).length;
     const nAbiertos = contar('abiertos');
     actualizarContador(reclamos);
@@ -296,7 +344,9 @@ function abrirModalEvidencia(reclamoId, modo) {
     reclamoAValidarId = reclamoId;
     modoEvidencia = modo;
     document.getElementById('titulo-evidencia').textContent = m.titulo;
-    document.getElementById('evidencia-texto').textContent = m.texto;
+    document.getElementById('evidencia-texto').textContent = navigator.onLine
+        ? m.texto
+        : `${m.texto} Estás sin señal: se guarda en el celular y se envía sola al recuperarla.`;
     document.getElementById('evidencia-foto-titulo').textContent = m.foto;
     document.getElementById('btn-enviar-validacion').textContent = m.boton;
     document.getElementById('evidencia-grupo-obs').style.display = modo === 'finalizar' ? '' : 'none';
@@ -363,6 +413,60 @@ document.getElementById('reclamo-foto-cierre').addEventListener('change', (e) =>
 
 document.getElementById('btn-cancelar-evidencia').addEventListener('click', cerrarModalEvidencia);
 
+// Arma el PATCH de la evidencia. Lo usan el envío directo y la cola (sync.js).
+export function armarEnvioEvidencia(envio) {
+    const formData = new FormData();
+    formData.append('estado', envio.estado);
+    formData.append(envio.campo_foto, envio.foto, envio.nombre_foto);
+    if (envio.modo === 'finalizar') {
+        formData.append('observaciones_cierre', envio.observaciones_cierre || '');
+        if (envio.gps_latitud != null) {
+            formData.append('gps_latitud', envio.gps_latitud);
+            formData.append('gps_longitud', envio.gps_longitud);
+            formData.append('gps_precision_m', envio.gps_precision_m);
+        }
+    }
+    // Las horas oficiales las pone el servidor (el reloj del celular puede estar mal).
+    // Si se cargó sin señal, se manda también la hora del celular: queda en el historial.
+    if (envio.capturado_sin_senal) formData.append('capturado_sin_senal', envio.capturado_sin_senal);
+    return { endpoint: `/api/operaciones/reclamos/${envio.reclamo_id}/`, formData, metodo: 'PATCH' };
+}
+
+// Un reenvío desde la cola puede encontrar el reclamo ya en ese estado
+// (llegó la primera vez pero se cortó la respuesta): entonces ya está hecho.
+const ORDEN_ESTADOS = ['ABIERTO', 'ASIGNADO', 'EN_PROCESO', 'PENDIENTE_VALIDACION', 'CERRADO'];
+export async function evidenciaYaAplicada(envio) {
+    try {
+        const res = await fetchConTimeout(`/api/operaciones/reclamos/${envio.reclamo_id}/`, {}, 15000);
+        if (!res.ok) return false;
+        const actual = (await res.json()).estado;
+        return ORDEN_ESTADOS.indexOf(actual) >= ORDEN_ESTADOS.indexOf(envio.estado);
+    } catch {
+        return false;
+    }
+}
+
+async function guardarEvidenciaEnCola(envio) {
+    await guardarVerificacionOffline({
+        ...envio,
+        capturado_sin_senal: new Date().toISOString(),
+        propietario: estado.usuario?.id,
+    });
+    await leerEvidenciasEnCola();
+    actualizarContadorPendientes();
+    renderizarListaReclamos(ultimosReclamos);
+}
+
+// Después de sincronizar la cola: refrescar la lista con lo que dice el servidor
+window.addEventListener('sigver:cola-enviada', async () => {
+    await leerEvidenciasEnCola();
+    if (document.getElementById('sheet-reclamos')?.classList.contains('active')) {
+        cargarMisReclamos({ silencioso: true });
+    } else {
+        renderizarListaReclamos(ultimosReclamos);
+    }
+});
+
 document.getElementById('btn-enviar-validacion').addEventListener('click', async () => {
     const btn = document.getElementById('btn-enviar-validacion');
     const archivo = document.getElementById('reclamo-foto-cierre').files[0];
@@ -373,35 +477,35 @@ document.getElementById('btn-enviar-validacion').addEventListener('click', async
         showToast(`Falta la ${m.foto.toLowerCase()}.`, 'error');
         return;
     }
-    // Solo en línea: así nos aseguramos de que la foto llegue al servidor
-    if (!navigator.onLine) {
-        showToast('Sin conexión. Intentá de nuevo cuando tengas señal.', 'warning');
-        return;
-    }
 
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> Enviando...';
 
+    let envio = null;
     try {
         const foto = await comprimirImagen(archivo);
-        const formData = new FormData();
-        formData.append('estado', m.estado);
-        formData.append(m.campoFoto, foto, foto.name || `${m.campoFoto}_${reclamoAValidarId}.jpg`);
-        if (modoEvidencia === 'finalizar') {
-            formData.append('observaciones_cierre', document.getElementById('reclamo-obs-cierre').value.trim());
-            if (posicionEvidencia) {
-                formData.append('gps_latitud', posicionEvidencia.lat);
-                formData.append('gps_longitud', posicionEvidencia.lng);
-                formData.append('gps_precision_m', posicionEvidencia.precision);
-            }
-        }
-        // Las horas (inicio y ejecución) las pone el servidor: el reloj del celular puede estar mal
+        envio = {
+            tipo: 'evidencia_reclamo',
+            client_uuid: generarUUID(),
+            reclamo_id: reclamoAValidarId,
+            modo: modoEvidencia,
+            estado: m.estado,
+            campo_foto: m.campoFoto,
+            foto,
+            nombre_foto: foto.name || `${m.campoFoto}_${reclamoAValidarId}.jpg`,
+            observaciones_cierre: modoEvidencia === 'finalizar'
+                ? document.getElementById('reclamo-obs-cierre').value.trim() : '',
+            ...(modoEvidencia === 'finalizar' && posicionEvidencia ? {
+                gps_latitud: posicionEvidencia.lat,
+                gps_longitud: posicionEvidencia.lng,
+                gps_precision_m: posicionEvidencia.precision,
+            } : {}),
+        };
+        if (!navigator.onLine) throw new TypeError('offline');
 
+        const { endpoint, formData, metodo } = armarEnvioEvidencia(envio);
         // Sin Content-Type: el navegador arma el multipart con su boundary
-        const res = await fetchConTimeout(`/api/operaciones/reclamos/${reclamoAValidarId}/`, {
-            method: 'PATCH',
-            body: formData,
-        }, 30000);
+        const res = await fetchConTimeout(endpoint, { method: metodo, body: formData }, 30000);
 
         if (res.ok) {
             showToast(m.exito, 'success');
@@ -411,8 +515,18 @@ document.getElementById('btn-enviar-validacion').addEventListener('click', async
             showToast('No se pudo enviar: ' + await describirErrorServidor(res), 'error');
         }
     } catch (err) {
-        if (esErrorDeRed(err)) {
-            showToast('Se cortó la conexión. Intentá de nuevo cuando tengas señal.', 'warning');
+        if (envio && esErrorDeRed(err)) {
+            // Sin señal (o se cortó): queda en el celular y se envía sola
+            try {
+                await guardarEvidenciaEnCola(envio);
+                showToast(modoEvidencia === 'finalizar'
+                    ? 'Guardado en el celular. Se envía a validación al recuperar señal.'
+                    : 'Inicio guardado en el celular. Se envía al recuperar señal.', 'success');
+                cerrarModalEvidencia();
+            } catch (dbErr) {
+                console.error('Error guardando la evidencia en el celular:', dbErr);
+                showToast('No se pudo guardar en el celular. Probá de nuevo.', 'error');
+            }
         } else {
             showToast('Error inesperado: ' + err.message, 'error');
         }

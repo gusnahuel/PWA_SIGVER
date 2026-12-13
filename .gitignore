@@ -94,3 +94,6 @@ nginx/certs/
 # Copias de seguridad (datos reales: nunca al repositorio)
 # ==========================================
 backups/
+
+# Registro de errores del servidor (backend/logs/errores.log)
+backend/logs/

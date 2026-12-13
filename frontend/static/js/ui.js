@@ -2,7 +2,7 @@
  * SIGVER - Piezas de interfaz compartidas: notificaciones, paneles, menú,
  * contadores, botones segmentados y el registro de acciones de los botones.
  */
-import { escapeHtml } from './util.js?v=128';
+import { escapeHtml } from './util.js?v=138';
 
 // ==========================================
 // Acciones: data-accion="nombre" en el HTML en lugar de onclick="..."
@@ -44,12 +44,32 @@ export function showToast(mensaje, tipo = 'success') {
     texto.textContent = String(mensaje).trim();
     toast.append(i, texto);
 
-    container.appendChild(toast);
-
-    setTimeout(() => {
+    const quitar = () => {
+        if (!toast.isConnected || toast.dataset.saliendo) return;
+        toast.dataset.saliendo = '1';
         toast.style.animation = 'fadeOut 0.3s ease forwards';
         setTimeout(() => toast.remove(), 300);
-    }, 4000);
+    };
+
+    if (tipo === 'error') {
+        // Los errores no se van solos: con el celular al sol y en la mano, 4 segundos
+        // no alcanzan para leerlos. Quedan hasta que se toquen.
+        toast.setAttribute('role', 'alert');
+        const cerrar = document.createElement('button');
+        cerrar.type = 'button';
+        cerrar.className = 'toast-cerrar';
+        cerrar.setAttribute('aria-label', 'Cerrar aviso');
+        cerrar.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+        toast.append(cerrar);
+        toast.addEventListener('click', quitar);
+        // Que no se acumulen: como mucho los 3 últimos errores a la vista
+        const errores = container.querySelectorAll('.toast.error:not([data-saliendo])');
+        if (errores.length >= 3) errores[0].remove();
+    } else {
+        setTimeout(quitar, 4000);
+    }
+
+    container.appendChild(toast);
 }
 
 // ==========================================
@@ -68,7 +88,7 @@ export function avisarSoloCelular() {
 // ==========================================
 // Paneles (bottom sheets en el celular, laterales en escritorio)
 // ==========================================
-const PANELES = ['sheet-verificacion', 'sheet-regulador', 'search-sheet', 'sheet-reclamos'];
+const PANELES = ['sheet-verificacion', 'sheet-regulador', 'search-sheet', 'sheet-reclamos', 'sheet-alta'];
 
 export function cerrarPaneles(excepto = null) {
     PANELES.forEach((id) => {
@@ -80,9 +100,10 @@ export function cerrarPaneles(excepto = null) {
 export function abrirPanel(id, { foco } = {}) {
     cerrarPaneles(id);
     const el = document.getElementById(id);
+    if (protegidos[id]) protegidos[id].guardado = false;   // formulario nuevo
     if (el.classList.contains('active')) return;
     el.classList.add('active');
-    registrarDialogo(el, { modal: false, foco, alCerrar: () => cerrarPanel(id) });
+    registrarDialogo(el, { modal: false, foco, alCerrar: () => pedirCierrePanel(id) });
 }
 
 export function cerrarPanel(id) {
@@ -91,11 +112,153 @@ export function cerrarPanel(id) {
     olvidarDialogo(el);
 }
 
-// Cualquier .btn-close cierra el panel que lo contiene
+// ==========================================
+// Formularios protegidos: cerrar con la X, «Cancelar», Escape o el «atrás» del
+// celular pregunta antes de tirar lo cargado (fotos, mediciones, respuestas).
+// Guardar cierra con cerrarPanel(), sin preguntar.
+// ==========================================
+const protegidos = {};   // id del panel -> { form, extra, guardado }
+
+export function protegerPanel(id, { form, extra = () => false }) {
+    protegidos[id] = { form, extra, guardado: false };
+}
+
+// Después de guardar: lo que queda en el formulario ya no se pierde
+export function marcarPanelGuardado(id) {
+    if (protegidos[id]) protegidos[id].guardado = true;
+}
+
+function valorInicialSelect(select) {
+    const opcion = [...select.options].find((o) => o.defaultSelected) || select.options[0];
+    return opcion ? opcion.value : '';
+}
+
+// Hay algo que el técnico cargó a mano y se perdería al cerrar
+export function formularioConDatos(form) {
+    return [...form.elements].some((el) => {
+        if (el.type === 'file') return el.files.length > 0;
+        if (el.type === 'checkbox' || el.type === 'radio') return el.checked !== el.defaultChecked;
+        if (el.tagName === 'SELECT') {
+            // Solo cuenta lo que eligió la persona (no lo que sugiere el GPS)
+            return Boolean(el.dataset.tocado) && el.value !== valorInicialSelect(el);
+        }
+        if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+            if (['hidden', 'button', 'submit'].includes(el.type)) return false;
+            return el.value.trim() !== el.defaultValue.trim();
+        }
+        return false;
+    });
+}
+
+// Las elecciones de un <select> común (no segmentado) también cuentan como tocadas
+document.addEventListener('change', (e) => {
+    if (e.isTrusted && e.target.tagName === 'SELECT') e.target.dataset.tocado = '1';
+});
+
+function panelConDatos(id) {
+    const p = protegidos[id];
+    return Boolean(p && !p.guardado && (formularioConDatos(p.form) || p.extra()));
+}
+
+export async function pedirCierrePanel(id) {
+    if (panelConDatos(id)) {
+        const descartar = await confirmar({
+            titulo: '¿Descartar lo cargado?',
+            texto: 'Si salís ahora se pierden las fotos y los datos de este formulario.',
+            aceptar: 'Descartar',
+            cancelar: 'Seguir cargando',
+        });
+        if (!descartar) return false;
+    }
+    cerrarPanel(id);
+    return true;
+}
+
+// Cualquier .btn-close cierra el panel que lo contiene (preguntando si hay datos)
 document.addEventListener('click', (e) => {
     const panel = e.target.closest('.btn-close')?.closest('.bottom-sheet');
-    if (panel) cerrarPanel(panel.id);
+    if (panel) pedirCierrePanel(panel.id);
 });
+
+// ==========================================
+// Errores junto al campo (en lugar de alert()): el mensaje queda debajo de
+// lo que hay que corregir, el campo se marca en rojo y recibe el foco.
+// Se borra solo cuando la persona vuelve a escribir o elegir.
+// ==========================================
+let contadorErrores = 0;
+
+export function marcarError(ancla, mensaje, campos = []) {
+    let p = ancla.nextElementSibling?.classList.contains('campo-error') ? ancla.nextElementSibling : null;
+    if (!p) {
+        p = document.createElement('p');
+        p.className = 'campo-error';
+        p.id = `campo-error-${++contadorErrores}`;
+        p.setAttribute('role', 'alert');
+        ancla.after(p);
+    }
+    p.innerHTML = '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span></span>';
+    p.querySelector('span').textContent = mensaje;
+    const quitar = () => quitarError(p, campos);
+    campos.forEach((c) => {
+        c.setAttribute('aria-invalid', 'true');
+        c.setAttribute('aria-describedby', p.id);
+        c.addEventListener('input', quitar, { once: true });
+        c.addEventListener('change', quitar, { once: true });
+    });
+    (campos[0] || ancla).focus?.({ preventScroll: false });
+}
+
+function quitarError(p, campos) {
+    p.remove();
+    campos.forEach((c) => {
+        c.removeAttribute('aria-invalid');
+        if (c.getAttribute('aria-describedby') === p.id) c.removeAttribute('aria-describedby');
+    });
+}
+
+export function limpiarErrores(raiz) {
+    raiz.querySelectorAll('.campo-error').forEach((p) => p.remove());
+    raiz.querySelectorAll('[aria-invalid="true"]').forEach((c) => {
+        c.removeAttribute('aria-invalid');
+        if (c.getAttribute('aria-describedby')?.startsWith('campo-error-')) c.removeAttribute('aria-describedby');
+    });
+}
+
+// ==========================================
+// Confirmación propia (en lugar de confirm(), que en la app instalada
+// muestra «localhost dice…» y no sigue el estilo de SIGVER)
+// ==========================================
+let resolverConfirmacion = null;
+
+export function confirmar({ titulo, texto = '', aceptar = 'Aceptar', cancelar = 'Cancelar', peligro = true }) {
+    if (resolverConfirmacion) resolverConfirmacion(false);
+    document.getElementById('titulo-confirmar').textContent = titulo;
+    const p = document.getElementById('texto-confirmar');
+    p.textContent = texto;
+    p.hidden = !texto;
+    const btnSi = document.getElementById('btn-confirmar-si');
+    btnSi.textContent = aceptar;
+    btnSi.className = `btn ${peligro ? 'btn-danger' : 'btn-primary'}`;
+    document.getElementById('btn-confirmar-no').textContent = cancelar;
+    return new Promise((resolve) => {
+        resolverConfirmacion = resolve;
+        // El foco arranca en la opción que no pierde nada
+        abrirModal('modal-confirmar', {
+            alCerrar: () => responderConfirmacion(false),
+            foco: document.getElementById('btn-confirmar-no'),
+        });
+    });
+}
+
+function responderConfirmacion(valor) {
+    cerrarModal('modal-confirmar');
+    const resolver = resolverConfirmacion;
+    resolverConfirmacion = null;
+    resolver?.(valor);
+}
+
+document.getElementById('btn-confirmar-si').addEventListener('click', () => responderConfirmacion(true));
+document.getElementById('btn-confirmar-no').addEventListener('click', () => responderConfirmacion(false));
 
 // ==========================================
 // Diálogos accesibles por teclado y lector de pantalla
@@ -112,6 +275,7 @@ function registrarDialogo(el, { modal, alCerrar, foco }) {
     olvidarDialogo(el);
     el.setAttribute('aria-modal', String(modal));
     pilaDialogos.push({ el, origen: document.activeElement, modal, alCerrar });
+    asegurarGuardia();
     requestAnimationFrame(() => {
         if (foco) {
             foco.focus({ preventScroll: true });
@@ -131,6 +295,7 @@ function olvidarDialogo(el) {
     const i = pilaDialogos.findIndex((d) => d.el === el);
     if (i === -1) return;
     const [dialogo] = pilaDialogos.splice(i, 1);
+    soltarGuardia();
     // Devolver el foco solo si sigue dentro del diálogo que se cerró (o en ninguna parte)
     const foco = document.activeElement;
     if ((foco === document.body || el.contains(foco)) && dialogo.origen?.isConnected) {
@@ -138,12 +303,12 @@ function olvidarDialogo(el) {
     }
 }
 
-export function abrirModal(id, { alCerrar } = {}) {
+export function abrirModal(id, { alCerrar, foco } = {}) {
     const el = document.getElementById(id);
     el.style.display = 'flex';
     // Siempre desde arriba: si no, reabre a la altura en que quedó la vez anterior
     el.querySelectorAll('.modal-card').forEach((card) => { card.scrollTop = 0; });
-    registrarDialogo(el, { modal: true, alCerrar: alCerrar || (() => cerrarModal(id)) });
+    registrarDialogo(el, { modal: true, foco, alCerrar: alCerrar || (() => cerrarModal(id)) });
 }
 
 export function cerrarModal(id) {
@@ -151,6 +316,46 @@ export function cerrarModal(id) {
     el.style.display = 'none';
     olvidarDialogo(el);
 }
+
+// ==========================================
+// Botón «atrás» del celular (y del navegador)
+// Con la app instalada, «atrás» sin esto sale de SIGVER y se pierde lo cargado.
+// Mientras haya un panel, modal o menú abierto se agrega UNA entrada al
+// historial (la «guardia»): «atrás» la consume y cierra el diálogo de arriba
+// (los formularios con datos preguntan antes). Si queda algo abierto, se repone.
+// ==========================================
+let saltarPopstate = false;
+
+function asegurarGuardia() {
+    if (pilaDialogos.length && !history.state?.sigverGuardia) {
+        history.pushState({ sigverGuardia: true }, '');
+    }
+}
+
+function soltarGuardia() {
+    // Se cerró todo desde la pantalla: sacar la guardia para que el próximo
+    // «atrás» no quede «muerto». El popstate que genera se ignora.
+    if (!pilaDialogos.length && history.state?.sigverGuardia && !saltarPopstate) {
+        saltarPopstate = true;
+        history.back();
+    }
+}
+
+// Al recargar la página con la guardia puesta no hay nada abierto: limpiarla
+if (history.state?.sigverGuardia) history.replaceState(null, '');
+
+window.addEventListener('popstate', () => {
+    if (saltarPopstate) {
+        saltarPopstate = false;
+        asegurarGuardia();   // si mientras tanto se abrió otro diálogo, protegerlo
+        return;
+    }
+    const arriba = pilaDialogos[pilaDialogos.length - 1];
+    if (!arriba) return;
+    arriba.alCerrar();
+    // Queda algo abierto (otro diálogo debajo, o se eligió «Seguir cargando»)
+    asegurarGuardia();
+});
 
 document.addEventListener('keydown', (e) => {
     const arriba = pilaDialogos[pilaDialogos.length - 1];

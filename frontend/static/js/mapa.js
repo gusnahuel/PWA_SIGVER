@@ -2,12 +2,26 @@
  * SIGVER - Mapa: capas, marcadores con clustering, filtros, tarjeta del
  * equipo (celular), popup (escritorio) y "mi ubicación".
  */
-import { estado } from './estado.js?v=128';
-import { fetchConToken } from './api.js?v=128';
-import { escapeHtml, haceCuanto, nombreSubestacion } from './util.js?v=128';
-import { cerrarMenu, esEscritorio, registrarAcciones, setStatus, showToast } from './ui.js?v=128';
-import { abrirFormularioVerificacion } from './verificacion-etc.js?v=128';
-import { abrirFormularioRegulador } from './verificacion-regulador.js?v=128';
+import { estado } from './estado.js?v=138';
+import { fetchConToken } from './api.js?v=138';
+import {
+    calcularDistanciaMetros, escapeHtml, haceCuanto, nombreSubestacion, rumboCardinal, textoDistancia,
+} from './util.js?v=138';
+import { cerrarMenu, esEscritorio, registrarAcciones, setStatus, showToast } from './ui.js?v=138';
+import { abrirFormularioVerificacion } from './verificacion-etc.js?v=138';
+import { abrirFormularioRegulador } from './verificacion-regulador.js?v=138';
+
+// Nombres para mostrar (con tildes y en minúscula salvo la primera letra);
+// un código que no esté acá se muestra igual, pasado a frase
+const NOMBRES = {
+    NORMAL: 'Normal', OBSERVADO: 'Observado', CRITICO: 'Crítico', FUERA_SERVICIO: 'Fuera de servicio',
+    DELTA_CERRADO: 'Delta cerrado', DELTA_ABIERTO: 'Delta abierto', MONOFASICO: 'Monofásico',
+};
+const frase = (codigo) => {
+    if (NOMBRES[codigo]) return NOMBRES[codigo];
+    const t = String(codigo).replace(/_/g, ' ').toLowerCase();
+    return t.charAt(0).toUpperCase() + t.slice(1);
+};
 
 const API_INVENTARIO = '/api/inventario';
 const CENTRO_PARAGUAY = [-27.16, -56.24];
@@ -22,6 +36,7 @@ let marcadoresETC = [];     // [{ marker, props }]
 let marcadoresSitios = [];
 let filtroMapa = 'todos';
 let marcadorUsuario = null;
+let ultimaPosicion = null;   // { lat, lng, precision, cuando } del último GPS
 
 // ==========================================
 // Reglas de negocio del mapa
@@ -131,18 +146,33 @@ async function cargarCapa(ruta, tipo, crearIcono) {
     if (!res.ok) throw new Error(`Error HTTP ${res.status}`);
     const features = (await res.json()).features || [];
 
-    const marcadores = [];
-    features.forEach((f) => {
-        if (!f.geometry) return; // sin coordenadas cargadas
-        const [lng, lat] = f.geometry.coordinates;
-        const p = { ...f.properties, tipo };
-        f.properties = p;
-        const marker = L.marker([lat, lng], { icon: crearIcono(p), conProblema: tieneProblema(p) });
-        marker.on('click', () => alHacerClicEnEquipo(f, marker));
-        marcadores.push({ marker, props: p });
-    });
+    const marcadores = features.map((f) => crearMarcador(f, tipo, crearIcono)).filter(Boolean);
     return { features, marcadores };
 }
+
+function crearMarcador(f, tipo, crearIcono) {
+    if (!f.geometry) return null; // sin coordenadas cargadas
+    const [lng, lat] = f.geometry.coordinates;
+    const p = { ...f.properties, tipo };
+    f.properties = p;
+    const marker = L.marker([lat, lng], { icon: crearIcono(p), conProblema: tieneProblema(p) });
+    marker.on('click', () => alHacerClicEnEquipo(f, marker));
+    return { marker, props: p };
+}
+
+// Equipo recién agregado por un jefe (alta-equipo.js): se dibuja sin recargar
+document.addEventListener('sigver:equipo-agregado', ({ detail: f }) => {
+    if (!f?.properties || !estado.mapa) return;
+    const esReg = f.properties.tipo === 'REGULADOR';
+    const lista = esReg ? estado.sitios : estado.equipos;
+    if (lista.some((x) => String(x.properties.id ?? x.id) === String(f.properties.id ?? f.id))) return;
+    const marcador = crearMarcador(f, f.properties.tipo, esReg ? createReguladorIcon : createEtcIcon);
+    if (!marcador) return;
+    lista.push(f);
+    (esReg ? marcadoresSitios : marcadoresETC).push(marcador);
+    aplicarFiltroMapa();
+    setStatus(`${estado.equipos.length + estado.sitios.length} equipos`);
+});
 
 async function cargarETCs() {
     const { features, marcadores } = await cargarCapa('equipos', 'ETC', createEtcIcon);
@@ -259,17 +289,18 @@ export function mostrarTarjetaEquipo(f) {
 
     let chip, datos, botonVerificar;
     if (esReg) {
-        const estadoSitio = p.estado_general ? p.estado_general.replace('_', ' ').toLowerCase() : 'sin dato';
-        chip = `<span class="chip ${problema ? 'chip-critica' : 'chip-ok'}" style="text-transform: capitalize;">${escapeHtml(estadoSitio)}</span>`;
+        // Solo la primera letra en mayúscula («Fuera de servicio», no «Fuera De Servicio»)
+        const estadoSitio = p.estado_general ? frase(p.estado_general) : 'Sin dato';
+        chip = `<span class="chip ${problema ? 'chip-peligro' : 'chip-ok'}">${escapeHtml(estadoSitio)}</span>`;
         datos = [
             ['Alimentador', p.alimentador_codigo, ''],
             ['Código', p.cod_sitio || '-', ''],
-            ['Banco', (p.configuracion_banco || '-').replace(/_/g, ' ').toLowerCase(), ''],
+            ['Banco', p.configuracion_banco ? frase(p.configuracion_banco) : '-', ''],
         ];
         botonVerificar = `data-accion="verificar-regulador" data-id="${escapeHtml(p.componente_id)}" data-codigo="${escapeHtml(p.id_sitio)}"`;
     } else {
         const abierto = p.estado_seccionador === 'ABIERTO';
-        chip = `<span class="chip ${abierto ? 'chip-media' : 'chip-baja'}">${abierto ? 'Abierto' : 'Cerrado'}</span>`;
+        chip = `<span class="chip ${abierto ? 'chip-etc-abierto' : 'chip-etc-cerrado'}">${abierto ? 'Abierto' : 'Cerrado'}</span>`;
         datos = [
             ['Alimentador', p.alimentador_codigo, ''],
             ['Última verif.', haceCuanto(p.fecha_ultima_verificacion), sinVerificar(p) ? 'alerta' : ''],
@@ -286,13 +317,14 @@ export function mostrarTarjetaEquipo(f) {
                 <div class="tarjeta-tipo">${esReg ? 'Regulador' : 'Equipo telecomandado'}</div>
                 <div class="tarjeta-nombre">${esReg ? escapeHtml(p.id_sitio) : 'ETC ' + escapeHtml(p.nro_equipo)}</div>
                 <div class="tarjeta-estacion"><i class="fa-solid fa-industry" aria-hidden="true"></i> ${escapeHtml(nombreSubestacion(p))}</div>
+                <div class="tarjeta-distancia" id="tarjeta-distancia"><i class="fa-solid fa-location-arrow" aria-hidden="true"></i> Calculando distancia...</div>
             </div>
             ${chip}
             <button type="button" class="icon-action tarjeta-cerrar" data-accion="cerrar-tarjeta" aria-label="Cerrar"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="tarjeta-datos">
             ${datos.map(([label, valor, clase]) => `
-                <div class="dato ${clase}"><div class="dato-label">${label}</div><div class="dato-valor" style="text-transform: ${label === 'Banco' ? 'capitalize' : 'none'};">${escapeHtml(valor ?? '-')}</div></div>`).join('')}
+                <div class="dato ${clase}"><div class="dato-label">${label}</div><div class="dato-valor">${escapeHtml(valor ?? '-')}</div></div>`).join('')}
         </div>
         <div class="tarjeta-acciones">
             <a class="btn btn-outline" href="${destino}" target="_blank" rel="noopener">
@@ -304,6 +336,48 @@ export function mostrarTarjetaEquipo(f) {
         </div>`;
     tarjeta.classList.add('visible');
     document.body.classList.add('con-tarjeta');
+    mostrarDistanciaAlEquipo(f, lat, lng);
+}
+
+// ==========================================
+// Distancia y rumbo desde el celular hasta el equipo (en línea recta).
+// Se calcula en el celular con el GPS: funciona sin señal.
+// ==========================================
+const GPS_RECIENTE_MS = 60000;   // una posición de hace menos de 1 minuto sirve sin volver a pedirla
+
+function pedirPosicion() {
+    if (ultimaPosicion && Date.now() - ultimaPosicion.cuando < GPS_RECIENTE_MS) {
+        return Promise.resolve(ultimaPosicion);
+    }
+    return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) { reject(new Error('sin GPS')); return; }
+        navigator.geolocation.getCurrentPosition((pos) => {
+            ultimaPosicion = {
+                lat: pos.coords.latitude, lng: pos.coords.longitude,
+                precision: pos.coords.accuracy, cuando: Date.now(),
+            };
+            resolve(ultimaPosicion);
+        }, reject, { enableHighAccuracy: true, timeout: 15000, maximumAge: GPS_RECIENTE_MS });
+    });
+}
+
+async function mostrarDistanciaAlEquipo(f, lat, lng) {
+    const linea = document.getElementById('tarjeta-distancia');
+    try {
+        const yo = await pedirPosicion();
+        // Mientras llegaba el GPS se pudo abrir otro equipo o cerrar la tarjeta
+        if (document.getElementById('tarjeta-distancia') !== linea || !linea.isConnected) return;
+        const metros = calcularDistanciaMetros(yo.lat, yo.lng, lat, lng);
+        if (metros <= 50) {   // mismo umbral que «en el lugar» al verificar
+            linea.innerHTML = '<i class="fa-solid fa-location-dot" aria-hidden="true"></i> Estás en el lugar';
+        } else {
+            const rumbo = rumboCardinal(yo.lat, yo.lng, lat, lng);
+            linea.innerHTML = `<i class="fa-solid fa-location-arrow" aria-hidden="true"></i> A ${textoDistancia(metros)} al ${rumbo} <span class="tarjeta-distancia-nota">(en línea recta)</span>`;
+        }
+        linea.classList.add('lista');
+    } catch {
+        if (linea.isConnected) linea.remove();   // sin permiso o sin GPS: no se muestra
+    }
 }
 
 export function cerrarTarjetaEquipo() {
@@ -336,11 +410,14 @@ function centrarEnMiUbicacion() {
     navigator.geolocation.getCurrentPosition(
         (position) => {
             const { latitude: lat, longitude: lng, accuracy: precision } = position.coords;
+            ultimaPosicion = { lat, lng, precision, cuando: Date.now() };
             if (marcadorUsuario) estado.mapa.removeLayer(marcadorUsuario);
 
+            // Leaflet dibuja en SVG con colores fijos: se lee el token del CSS
+            const colorYo = getComputedStyle(document.documentElement).getPropertyValue('--mapa-yo').trim() || '#0ea5e9';
             marcadorUsuario = L.circleMarker([lat, lng], {
                 radius: 8,
-                fillColor: '#0ea5e9',
+                fillColor: colorYo,
                 color: '#ffffff',
                 weight: 3,
                 opacity: 1,
@@ -348,9 +425,9 @@ function centrarEnMiUbicacion() {
             }).addTo(estado.mapa);
 
             marcadorUsuario.bindPopup(`
-                <div style="font-family: 'Inter', sans-serif; padding: 4px 8px; text-align: center;">
-                    <div style="color: #0ea5e9; font-weight: 800; font-size: 13px; margin-bottom: 2px;">Mi Ubicación</div>
-                    <div style="color: #64748b; font-size: 11px;">Precisión: <b>±${Math.round(precision)} m</b></div>
+                <div class="popup-yo">
+                    <div class="popup-yo-titulo">Mi ubicación</div>
+                    <div class="popup-yo-precision">Precisión: <b>±${Math.round(precision)} m</b></div>
                 </div>
             `);
 

@@ -150,8 +150,13 @@ class ReclamoViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         cambios = dict(serializer.validated_data)
         comentario = cambios.pop('comentario', '')
+        capturado = cambios.pop('capturado_sin_senal', None)
+        nota = ''
+        if capturado:
+            nota = (f'Cargado sin señal en el celular el {timezone.localtime(capturado):%d/%m/%Y %H:%M} '
+                    '(hora del celular); llegó al recuperar señal.')
         serializer.instance = self._aplicar(
-            reclamos.actualizar, serializer.instance, self.request.user, cambios, comentario,
+            reclamos.actualizar, serializer.instance, self.request.user, cambios, comentario, nota=nota,
         )
         # El historial se precargó antes del cambio: que la respuesta traiga el nuevo
         serializer.instance = self.get_queryset().get(pk=serializer.instance.pk)

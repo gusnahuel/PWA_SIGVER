@@ -1,10 +1,12 @@
 /**
- * SIGVER - Equipos del banco (paso 4 del regulador): datos de placa de cada
+ * SIGVER - Equipos del banco (paso 3 del regulador): datos de placa de cada
  * unidad (marca, modelo, serie, estado y fotos). Muestra lo ya cargado en el
  * servidor y envía con la verificación solo lo nuevo o corregido.
+ * Si el banco ya tiene unidades, el paso arranca con un resumen y «¿cambió algo?»:
+ * casi siempre es solo revisar.
  */
-import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=128';
-import { abrirModal, cerrarModal, registrarAcciones } from './ui.js?v=128';
+import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=138';
+import { abrirModal, cerrarModal, confirmar, limpiarErrores, marcarError, registrarAcciones } from './ui.js?v=138';
 
 const FOTOS = ['equipo', 'placa', 'control'];
 const CAMPOS = {
@@ -21,6 +23,7 @@ const CAMPOS = {
 // así una corrección posterior o un reenvío desde la cola no la duplica.
 let elementos = [];
 let indiceEdicion = -1;
+let revisando = false;   // false = se ve el resumen (si hay unidades cargadas); true = la lista completa
 let fotosTemporales = {};
 
 // Al abrir el formulario: las unidades que ya tiene el regulador (vienen con los sitios)
@@ -28,8 +31,17 @@ export function cargarElementos(sitio) {
     elementos = (sitio?.properties.elementos || []).map((e) => ({
         ...e, clave: e.id, guardado: true, fotos_guardadas: e.fotos || 0, fotos: {}, cambiado: false,
     }));
+    revisando = false;
     actualizarLista();
 }
+
+// Para el resumen final del regulador: qué pasó en este paso
+export function estadoElementos() {
+    const enviar = elementos.filter((e) => e.cambiado).length;
+    return { total: elementos.length, enviar, revisados: revisando };
+}
+
+const unidades = (n) => (n === 1 ? '1 unidad' : `${n} unidades`);
 
 // Solo lo nuevo o corregido viaja con la verificación
 export function obtenerElementosParaEnviar() {
@@ -50,16 +62,50 @@ export function elementosComoGuardados() {
 function resumen(e) {
     const nFotos = Math.max(e.fotos_guardadas, Object.keys(e.fotos).length);
     return [e.marca, e.modelo, e.numero_serie ? `serie ${e.numero_serie}` : null,
-        nFotos ? `${nFotos} foto(s)` : 'sin fotos'].filter(Boolean).join(' · ');
+        nFotos ? (nFotos === 1 ? "1 foto" : `${nFotos} fotos`) : 'sin fotos'].filter(Boolean).join(' · ');
+}
+
+// Resumen: «3 unidades cargadas · TOSHIBA, COOPER · ¿cambió algo?»
+function pintarResumen() {
+    const caja = document.getElementById('elem-resumen');
+    const detalle = document.getElementById('elem-detalle');
+    const mostrar = !revisando && elementos.length > 0 && !elementos.some((e) => e.cambiado);
+    caja.hidden = !mostrar;
+    detalle.hidden = mostrar;
+    if (!mostrar) return;
+    const marcas = [...new Set(elementos.map((e) => e.marca).filter(Boolean))];
+    const conFotos = elementos.filter((e) => Math.max(e.fotos_guardadas, Object.keys(e.fotos).length) > 0).length;
+    const datos = [marcas.join(', ') || 'sin marca cargada',
+        conFotos === elementos.length ? 'todas con fotos' : `${conFotos} de ${elementos.length} con fotos`];
+    caja.innerHTML = `
+        <div class="elem-resumen-cabecera">
+            <span class="elem-resumen-icono"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i></span>
+            <div>
+                <div class="elem-resumen-titulo">${escapeHtml(unidades(elementos.length))} cargada${elementos.length === 1 ? '' : 's'}</div>
+                <div class="elem-resumen-sub">${escapeHtml(datos.join(' · '))}</div>
+            </div>
+        </div>
+        <p class="elem-resumen-pregunta">¿Cambió algo desde la última visita?</p>
+        <div class="elem-resumen-acciones">
+            <button type="button" class="btn btn-outline" data-accion="equipos-revisar">Sí, revisar</button>
+            <button type="button" class="btn btn-primary" data-accion="equipos-sin-cambios">No, seguir</button>
+        </div>`;
+}
+
+export function revisarElementos() {
+    revisando = true;
+    actualizarLista();
+    document.getElementById('lista-elementos').querySelector('button')?.focus();
 }
 
 function actualizarLista() {
     const cuenta = document.getElementById('reg-elem-cuenta');
-    cuenta.textContent = elementos.length ? `${elementos.length} unidad(es)` : 'Sin datos';
+    cuenta.textContent = elementos.length ? unidades(elementos.length) : 'Sin datos';
+    pintarResumen();
     document.getElementById('lista-elementos').innerHTML = elementos.map((e, i) => `
         <div class="medicion-item">
             <div class="med-texto">
-                <div class="med-titulo">${escapeHtml(e.identificador_elemento || `Unidad ${i + 1}`)}${e.cambiado ? ' <span class="chip chip-media">a enviar</span>' : ''}</div>
+                <div class="med-titulo">${escapeHtml(e.identificador_elemento || `Unidad ${i + 1}`)}${e.cambiado ? ' <span class="chip chip-sync">a enviar</span>' : ''}</div>
                 <div class="med-sub">${escapeHtml(resumen(e))}</div>
             </div>
             <button type="button" class="icon-action" data-accion="editar-elemento" data-indice="${i}" aria-label="Editar"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
@@ -75,7 +121,7 @@ function pintarFotos(guardadas) {
         tile.classList.toggle('con-foto', Boolean(foto));
     });
     document.getElementById('elem-fotos-ayuda').textContent = guardadas
-        ? `Ya tiene ${guardadas} foto(s) guardada(s). Sacá una nueva solo si querés reemplazarla.`
+        ? (guardadas === 1 ? "Ya tiene 1 foto guardada. Sacá una nueva solo si querés reemplazarla." : `Ya tiene ${guardadas} fotos guardadas. Sacá una nueva solo si querés reemplazarlas.`)
         : '';
 }
 
@@ -92,6 +138,7 @@ function abrirEditor(indice) {
     fotosTemporales = e ? { ...e.fotos } : {};
     pintarFotos(e?.fotos_guardadas || 0);
     document.getElementById('titulo-elemento').textContent = e ? 'Editar unidad' : 'Agregar unidad';
+    limpiarErrores(document.getElementById('modal-elemento'));
     abrirModal('modal-elemento');
 }
 
@@ -115,7 +162,11 @@ document.getElementById('btn-cancelar-elemento').addEventListener('click', () =>
 document.getElementById('btn-guardar-elemento').addEventListener('click', () => {
     const valores = Object.fromEntries(Object.entries(CAMPOS).map(([c, id]) => [c, document.getElementById(id).value.trim()]));
     if (!valores.marca && !valores.modelo && !valores.numero_serie && !Object.keys(fotosTemporales).length) {
-        alert('Cargá al menos la marca, el modelo, la serie o una foto.');
+        limpiarErrores(document.getElementById('modal-elemento'));
+        const marca = document.getElementById('elem-marca');
+        marcarError(marca.closest('.form-row'),
+            'Cargá al menos la marca, el modelo, la serie o una foto de la placa.',
+            [marca, document.getElementById('elem-modelo'), document.getElementById('elem-serie')]);
         return;
     }
     if (indiceEdicion === -1) {
@@ -134,11 +185,18 @@ document.getElementById('btn-guardar-elemento').addEventListener('click', () => 
 });
 
 registrarAcciones({
+    'equipos-revisar': revisarElementos,
     'editar-elemento': (el) => abrirEditor(Number(el.dataset.indice)),
-    'eliminar-elemento': (el) => {
+    'eliminar-elemento': async (el) => {
         // Solo se quitan unidades agregadas ahora; las guardadas se corrigen desde el admin
-        if (confirm('¿Quitar esta unidad?')) {
-            elementos.splice(Number(el.dataset.indice), 1);
+        const i = Number(el.dataset.indice);
+        const ok = await confirmar({
+            titulo: '¿Quitar esta unidad?',
+            texto: `${elementos[i].identificador_elemento || `Unidad ${i + 1}`} no se envía con esta verificación.`,
+            aceptar: 'Quitar',
+        });
+        if (ok) {
+            elementos.splice(i, 1);
             actualizarLista();
         }
     },

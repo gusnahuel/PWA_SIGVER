@@ -65,6 +65,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'config.registro.PedidoEnCursoMiddleware',   # usuario y dirección en el registro de errores
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -209,16 +210,44 @@ SESSION_COOKIE_SAMESITE = 'Lax'
 # ==========================================
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # ==========================================
-# LOGGING (los errores de validación se registran en consola / docker logs)
+# LOGGING
+# En consola (docker compose logs) y en logs/errores.log, que sobrevive a los
+# reinicios: errores del servidor y envíos rechazados, con usuario y dirección.
 # ==========================================
+LOG_DIR = Path(config('LOG_DIR', default=str(BASE_DIR / 'logs')))
+LOG_DIR.mkdir(parents=True, exist_ok=True)
+
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
-    'handlers': {'console': {'class': 'logging.StreamHandler'}},
+    'filters': {'pedido': {'()': 'config.registro.DatosDelPedidoFilter'}},
+    'formatters': {
+        'archivo': {
+            'format': '%(asctime)s %(levelname)s [%(usuario)s] %(pedido)s | %(name)s: %(message)s',
+            'datefmt': '%Y-%m-%d %H:%M:%S',
+        },
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler'},
+        'archivo_errores': {
+            # Watched: con varios procesos de gunicorn, ninguno corta el archivo de otro
+            'class': 'logging.handlers.WatchedFileHandler',
+            'filename': LOG_DIR / 'errores.log',
+            'encoding': 'utf-8',
+            'level': 'WARNING',
+            'filters': ['pedido'],
+            'formatter': 'archivo',
+        },
+    },
     'loggers': {
-        'apps': {'handlers': ['console'], 'level': 'INFO'},
+        'apps': {'handlers': ['console', 'archivo_errores'], 'level': 'INFO'},
+        # Errores 500 con el detalle técnico (los 4xx comunes, como un token vencido, no)
+        'django.request': {'handlers': ['archivo_errores'], 'level': 'ERROR', 'propagate': True},
     },
 }
+# Las pruebas automáticas provocan rechazos a propósito: no ensucian el registro real
+if len(sys.argv) > 1 and sys.argv[1] == 'test':
+    LOGGING['handlers']['archivo_errores'] = {'class': 'logging.NullHandler'}
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=60),
@@ -237,10 +266,10 @@ JAZZMIN_SETTINGS = {
     "site_title": "SIGVER Admin",
     "site_header": "SIGVER",
     "site_brand": "SIGVER",
-    "site_logo": "icons/icon-maskable.svg",  # mismo dibujo que el ícono de la app
+    "site_logo": "icons/icon-maskable.svg",  # pin con tilde: el mismo dibujo que la app
     "site_logo_classes": "",            # el logo es cuadrado: sin recorte circular
-    "login_logo": "icons/icon-maskable.svg",  # mismo dibujo que el ícono de la app
-    "site_icon": "icons/icon-maskable.svg",  # mismo dibujo que el ícono de la app
+    "login_logo": "icons/icon-maskable.svg",  # pin con tilde: el mismo dibujo que la app
+    "site_icon": "icons/icon-maskable.svg",  # pin con tilde: el mismo dibujo que la app
     "welcome_sign": "Gestión de reclamos, verificaciones e inventario",
     "copyright": "ANDE · Departamento de Operación",
     "search_model": ["operaciones.Reclamo", "inventario.Sitio"],

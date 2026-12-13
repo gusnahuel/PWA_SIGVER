@@ -91,6 +91,25 @@ export function calcularDistanciaMetros(lat1, lon1, lat2, lon2) {
     return R * c;
 }
 
+// Rumbo de A hacia B en 8 direcciones ("noreste"): para ubicar un equipo respecto de uno
+const RUMBOS = ['norte', 'noreste', 'este', 'sureste', 'sur', 'suroeste', 'oeste', 'noroeste'];
+export function rumboCardinal(lat1, lon1, lat2, lon2) {
+    const p1 = lat1 * Math.PI / 180;
+    const p2 = lat2 * Math.PI / 180;
+    const dl = (lon2 - lon1) * Math.PI / 180;
+    const y = Math.sin(dl) * Math.cos(p2);
+    const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+    const grados = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    return RUMBOS[Math.round(grados / 45) % 8];
+}
+
+// 350 m · 3,2 km · 128 km
+export function textoDistancia(metros) {
+    if (metros < 1000) return `${Math.round(metros)} m`;
+    const km = metros / 1000;
+    return `${km < 100 ? km.toFixed(1).replace('.', ',') : Math.round(km)} km`;
+}
+
 // Ensayos PAT: los datos viajan como JSON y la foto de cada ensayo aparte,
 // como foto_pat_<id_ensayo> (así lo lee el servidor). Lo usan el envío directo y la cola.
 export function agregarEnsayosPat(formData, ensayos) {

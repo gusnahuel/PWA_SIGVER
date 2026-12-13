@@ -3,6 +3,7 @@ SIGVER - Admin de Inventario
 """
 from django.contrib import admin
 from django.contrib.gis.admin import GISModelAdmin
+from django.utils import timezone
 from django.utils.html import format_html
 
 from apps.usuarios.permisos import filtrar_personal_por_rol
@@ -25,6 +26,37 @@ class AgenciaAdmin(admin.ModelAdmin):
     list_display = ('id_seccion', 'nombre', 'seccion_regional')
     list_filter = ('seccion_regional',)
     search_fields = ('id_seccion', 'nombre')
+
+
+class CargaEnCampoAdmin:
+    """Quién y cuándo dio de alta el equipo desde la PWA (no se edita)."""
+    campos_carga = ('cargado_por_nombre', 'cargado_en')
+
+    def get_readonly_fields(self, request, obj=None):
+        return tuple(super().get_readonly_fields(request, obj)) + self.campos_carga
+
+    def save_model(self, request, obj, form, change):
+        # Un alta hecha en el admin también queda registrada
+        if not change and not obj.cargado_por_id:
+            obj.cargado_por = request.user
+            obj.cargado_por_nombre = request.user.get_full_name() or request.user.username
+            obj.cargado_en = timezone.now()
+        super().save_model(request, obj, form, change)
+
+
+class CargadoEnCampoFilter(admin.SimpleListFilter):
+    title = 'origen'
+    parameter_name = 'origen'
+
+    def lookups(self, request, model_admin):
+        return (('campo', 'Cargado en el sistema'), ('planilla', 'Importado de planillas'))
+
+    def queryset(self, request, queryset):
+        if self.value() == 'campo':
+            return queryset.filter(cargado_en__isnull=False)
+        if self.value() == 'planilla':
+            return queryset.filter(cargado_en__isnull=True)
+        return queryset
 
 
 class AccesoPWAFilter(admin.SimpleListFilter):
@@ -82,9 +114,9 @@ class AlimentadorAdmin(admin.ModelAdmin):
 
 
 @admin.register(Sitio)
-class SitioAdmin(GISModelAdmin):
-    list_display = ('id_sitio', 'cod_sitio', 'alimentador', 'agencia', 'estado')
-    list_filter = ('estado_general', 'agencia', 'alimentador__subestacion')
+class SitioAdmin(CargaEnCampoAdmin, GISModelAdmin):
+    list_display = ('id_sitio', 'cod_sitio', 'alimentador', 'agencia', 'estado', 'cargado_por_nombre')
+    list_filter = ('estado_general', CargadoEnCampoFilter, 'agencia', 'alimentador__subestacion')
     list_select_related = ('alimentador', 'agencia')
     search_fields = ('id_sitio', 'cod_sitio')
     readonly_fields = ('created_at', 'updated_at')
@@ -122,9 +154,10 @@ class ElementoEquipoAdmin(admin.ModelAdmin):
 
 
 @admin.register(EquipoETC)
-class EquipoETCAdmin(admin.ModelAdmin):
-    list_display = ('nro_equipo', 'alimentador', 'estado_seccionador', 'tiene_problema_actual', 'fecha_ultima_verificacion')
-    list_filter = ('estado_seccionador', 'tiene_problema_actual', 'alimentador__subestacion')
+class EquipoETCAdmin(CargaEnCampoAdmin, admin.ModelAdmin):
+    list_display = ('nro_equipo', 'alimentador', 'estado_seccionador', 'tiene_problema_actual',
+                    'fecha_ultima_verificacion', 'cargado_por_nombre')
+    list_filter = ('estado_seccionador', 'tiene_problema_actual', CargadoEnCampoFilter, 'alimentador__subestacion')
     list_select_related = ('alimentador',)
     search_fields = ('nro_equipo',)
     readonly_fields = ('created_at', 'updated_at')

@@ -223,6 +223,9 @@ class ReclamoSerializer(serializers.ModelSerializer):
     gps_longitud = serializers.FloatField(write_only=True, required=False, min_value=-180, max_value=180)
     gps_precision_m = serializers.FloatField(write_only=True, required=False, min_value=0)
     ubicacion_evidencia = GeometryField(read_only=True)
+    # Hora del celular cuando la evidencia se cargó sin señal y llegó después desde
+    # la cola. No reemplaza las horas oficiales (las pone el servidor): va al historial.
+    capturado_sin_senal = serializers.DateTimeField(write_only=True, required=False)
 
     class Meta:
         model = Reclamo

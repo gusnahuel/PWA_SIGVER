@@ -1,21 +1,23 @@
 /**
- * SIGVER - Verificación de regulador: formulario en 4 pasos (datos y GPS,
- * fotos, mediciones, reclamo/resumen). Sin señal se guarda en la cola offline.
+ * SIGVER - Verificación de regulador: formulario en 5 pasos (datos y GPS,
+ * fotos, equipos del banco, mediciones, reclamo/resumen). Equipos va antes que
+ * mediciones: casi siempre es solo revisar lo cargado; las mediciones cambian en
+ * cada visita y son las que deciden el reclamo, por eso van justo antes. Sin señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=128';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=128';
-import { estado } from './estado.js?v=128';
-import { fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=128';
+import { guardarVerificacionOffline } from './db.js?v=138';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=138';
+import { estado } from './estado.js?v=138';
+import { fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=138';
 import {
     agregarElementos, agregarEnsayosPat, comprimirImagen, escapeHtml, generarIdLocal, generarUUID, nivelTermografico,
-} from './util.js?v=128';
+} from './util.js?v=138';
 import {
     abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio,
-    repintarSegmentados, showToast,
-} from './ui.js?v=128';
-import { actualizarContadorPendientes } from './sync.js?v=128';
-import { obtenerEnsayosPat, obtenerTermografias, reiniciarMediciones } from './mediciones.js?v=128';
-import { cargarElementos, elementosComoGuardados, obtenerElementosParaEnviar } from './elementos.js?v=128';
+    marcarPanelGuardado, pedirCierrePanel, protegerPanel, registrarAcciones, repintarSegmentados, showToast,
+} from './ui.js?v=138';
+import { actualizarContadorPendientes } from './sync.js?v=138';
+import { obtenerEnsayosPat, obtenerTermografias, reiniciarMediciones } from './mediciones.js?v=138';
+import { cargarElementos, elementosComoGuardados, estadoElementos, obtenerElementosParaEnviar } from './elementos.js?v=138';
 
 const TOTAL_PASOS = 5;
 const FOTOS_REGULADOR = ['reg-foto-frontal', 'reg-foto-entorno', 'reg-foto-control'];
@@ -45,8 +47,15 @@ export function abrirFormularioRegulador(componenteId, codSitio) {
     cerrarPopupsMapa();
 }
 
-const cerrarFormulario = () => cerrarPanel('sheet-regulador');
+// Flecha ←, «Cancelar», Escape y «atrás» preguntan antes de descartar lo cargado
+const cerrarFormulario = () => pedirCierrePanel('sheet-regulador');
 document.getElementById('btn-cerrar-sheet-reg').addEventListener('click', cerrarFormulario);
+protegerPanel('sheet-regulador', {
+    form: document.getElementById('form-regulador'),
+    // Lo que se carga en los modales vive fuera del <form>
+    extra: () => obtenerTermografias().length > 0 || obtenerEnsayosPat().length > 0
+        || obtenerElementosParaEnviar().length > 0,
+});
 
 // ==========================================
 // Navegación entre pasos
@@ -72,6 +81,11 @@ function irAPaso(n) {
 
 document.querySelectorAll('#sheet-regulador .paso-tab').forEach((t) => {
     t.addEventListener('click', () => irAPaso(Number(t.dataset.irPaso)));
+});
+
+// Resumen de equipos: «No, seguir» pasa directo a las mediciones
+registrarAcciones({
+    'equipos-sin-cambios': () => irAPaso(pasoActual + 1),
 });
 document.getElementById('btn-paso-siguiente').addEventListener('click', () => irAPaso(pasoActual + 1));
 document.getElementById('btn-paso-anterior').addEventListener('click', () => {
@@ -148,6 +162,8 @@ document.getElementById('reg-observaciones').addEventListener('input', (e) => {
 // ==========================================
 // Resumen del último paso
 // ==========================================
+const RESULTADO_PAT = { CONFORME: 'Conforme', NO_CONFORME: 'No conforme', PENDIENTE: 'Pendiente de análisis' };
+
 function actualizarResumenRegulador() {
     const textoSelect = (id) => {
         const s = document.getElementById(id);
@@ -165,20 +181,22 @@ function actualizarResumenRegulador() {
         ['Control', document.getElementById('reg-estado-control').value.trim() || 'Sin dato'],
         ['Ubicación coincide', textoSelect('reg-ubicacion-coincide')],
         ['Fotos', `${fotos} de 3`],
-        ['Termografía', termografias.length
-            ? `${termografias.length} punto(s)${maxDelta !== null ? ` · máx. Δ ${String(maxDelta).replace('.', ',')}° (${nivelMax})` : ''}`
-            : 'Sin mediciones'],
         ['Equipos', (() => {
-            const n = obtenerElementosParaEnviar().length;
-            return n ? `${n} unidad(es) a enviar` : 'Sin cambios';
+            const { total, enviar } = estadoElementos();
+            if (enviar) return `${enviar === 1 ? '1 unidad' : `${enviar} unidades`} a enviar`;
+            return total ? 'Sin cambios' : 'Sin datos';
         })()],
+        ['Termografía', termografias.length
+            ? `${termografias.length === 1 ? '1 punto' : `${termografias.length} puntos`}${maxDelta !== null ? ` · máx. Δ ${String(maxDelta).replace('.', ',')}° (${nivelMax})` : ''}`
+            : 'Sin mediciones'],
         ['Ensayo PAT', ensayos.length
-            ? ensayos.map((e) => e.resultado.replace('_', ' ').toLowerCase()).join(', ')
+            ? ensayos.map((e) => RESULTADO_PAT[e.resultado] || e.resultado).join(', ')
             : 'Sin ensayo'],
     ];
     let html = filas.map(([a, b]) => `<div class="resumen-fila"><span>${a}</span><span style="text-transform: none;">${escapeHtml(b)}</span></div>`).join('');
     if (fotos < 3) {
-        html += `<div class="resumen-aviso">Faltan ${3 - fotos} foto(s). Podés guardar igual.</div>`;
+        const faltan = 3 - fotos;
+        html += `<div class="resumen-aviso">${faltan === 1 ? 'Falta 1 foto' : `Faltan ${faltan} fotos`}. Podés guardar igual.</div>`;
     }
     document.getElementById('reg-resumen').innerHTML = html;
 }
@@ -253,7 +271,7 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
         }, 30000);
 
         if (res.ok) {
-            showToast('Regulador guardado correctamente', 'success');
+            showToast('Verificación del regulador guardada.', 'success');
             guardadoExitoso = true;
         } else {
             showToast('No se pudo guardar: ' + await describirErrorServidor(res), 'error');
@@ -271,7 +289,7 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
                 if (elementos.length > 0) payloadOffline.elementos = elementos;
 
                 await guardarVerificacionOffline(payloadOffline);
-                showToast('Guardado localmente. Se enviará al recuperar señal.', 'warning');
+                showToast('Guardada en el celular. Se envía sola al recuperar señal.', 'success');
                 actualizarContadorPendientes();
                 guardadoExitoso = true;
             } catch {
@@ -287,8 +305,9 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
             // El sitio recuerda las unidades enviadas: al volver a abrirlo se ven (y se corrigen) sin duplicarse
             const sitio = estado.sitios.find((s) => s.properties.componente_id === componenteSeleccionadoId);
             if (sitio && elementos.length) sitio.properties.elementos = elementosComoGuardados();
+            marcarPanelGuardado('sheet-regulador');
             reiniciarMediciones();
-            setTimeout(cerrarFormulario, 2000);
+            setTimeout(() => cerrarPanel('sheet-regulador'), 2000);
         }
     }
 });

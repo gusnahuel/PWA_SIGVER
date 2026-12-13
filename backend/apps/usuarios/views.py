@@ -7,7 +7,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenBlacklistView, TokenObtainPairView, TokenRefreshView
 
@@ -89,9 +88,8 @@ class CambiarClaveView(APIView):
 
         with transaction.atomic():
             user.set_password(nueva)
+            # Al guardar se revocan las otras sesiones (otro celular, alguien que
+            # copió el token): ver Usuario.cerrar_sesiones_de_la_app
             user.save(update_fields=['password'])
-            # Cualquier otra sesión (otro celular, alguien que copió el token) deja de renovarse
-            for token in OutstandingToken.objects.filter(user=user):
-                BlacklistedToken.objects.get_or_create(token=token)
         refresh = RefreshToken.for_user(user)
         return Response({'access': str(refresh.access_token), 'refresh': str(refresh)})
