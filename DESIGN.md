@@ -12,7 +12,7 @@ admin de Django. Si algo de la interfaz no está acá, se sigue lo que ya hace l
 | Admin de Django (Jazzmin) | Supervisores de zona y admin EAM | Asignar y validar reclamos, inventario, indicadores, usuarios | Oficina (también se abre en el celular) |
 
 Las tres son **herramientas de trabajo**: lo primero es leer rápido, no equivocarse y no perder
-lo cargado. La marca se nota en los detalles (azul y amarillo ANDE, el pin), no en adornos.
+lo cargado. La marca se nota en los detalles (azul y amarillo ANDE, el regulador del logo), no en adornos.
 
 **La escena que manda:** un técnico parado junto a un regulador, a pleno sol, sin señal,
 con el celular en una mano. Todo se decide pensando en él:
@@ -23,13 +23,16 @@ con el celular en una mano. Todo se decide pensando en él:
 
 ## 2. Marca
 
-- **Logo: el pin amarillo con tilde** (ubicación verificada) sobre azul ANDE. Es el único logo
-  de SIGVER: carga, login, menú, ícono instalado, pestaña del navegador, admin e informe PDF.
+- **Logo: un regulador de tensión amarillo** (tres aisladores, tapa y tanque) con un sello azul
+  y tilde blanca (equipo verificado), sobre azul ANDE. Reemplazó al pin con tilde, que era
+  genérico: el regulador es el equipo propio de SIGVER. Es el único logo de SIGVER: carga, login, menú, ícono instalado, pestaña del navegador, admin e informe PDF.
   - `frontend/static/icons/icon.svg`: cuadrado redondeado (favicon y ícono «any»).
   - `frontend/static/icons/icon-maskable.svg`: fondo a sangre y dibujo dentro del 80 % central
     (Android lo recorta). También la usan el admin y el PDF.
   - Los PNG (`icon-192/512`, `icon-maskable-192/512`, `apple-touch-icon`) se generan desde
     esos SVG. Al cambiarlos, subir el `?v=` de los íconos en `index.html`, `manifest.json` y `sw.js`.
+  - En `index.html` el mismo dibujo va en línea (carga, login y menú) con `viewBox="60 53 392 392"`,
+    que lo encuadra sin el fondo.
   - Sin texto dentro del ícono: a 16 px no se lee.
 - **Nombre:** «SIGVER». Pie: «ANDE · Operación de Distribución Regional Sur».
 

@@ -2,16 +2,16 @@
  * SIGVER - Verificación de ETC (equipo telecomandado): formulario simple con
  * foto, fallas y reclamo opcional. Si no hay señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=138';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=138';
-import { estado } from './estado.js?v=138';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=138';
-import { comprimirImagen, generarIdLocal, generarUUID } from './util.js?v=138';
+import { guardarVerificacionOffline } from './db.js?v=139';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=139';
+import { estado } from './estado.js?v=139';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=139';
+import { comprimirImagen, generarIdLocal, generarUUID } from './util.js?v=139';
 import {
     abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio,
     marcarPanelGuardado, protegerPanel, repintarSegmentados, showToast,
-} from './ui.js?v=138';
-import { actualizarContadorPendientes } from './sync.js?v=138';
+} from './ui.js?v=139';
+import { actualizarContadorPendientes } from './sync.js?v=139';
 
 let equipoSeleccionadoId = null;
 let posicionActual = () => null;   // GPS del formulario abierto (ver gps.js)

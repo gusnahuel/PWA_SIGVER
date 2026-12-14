@@ -1,11 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-    <!-- Marca SIGVER: pin de ubicación con tilde (equipo verificado en su lugar).
+    <!-- Marca SIGVER: regulador de tensión (tres aisladores, tapa y tanque) con un sello de verificado.
          Es el mismo dibujo de la carga, el login y el menú de la app. Sin texto: a 16 px no se lee. -->
     <rect width="512" height="512" rx="96" fill="#002F6C"/>
-    <g transform="translate(0 16)">
-        <circle cx="256" cy="213" r="133" fill="#F5B000"/>
-        <circle cx="256" cy="213" r="80" fill="#002F6C"/>
-        <polygon points="256,400 120,213 392,213" fill="#F5B000"/>
-        <path d="M 200,226 L 240,266 L 320,160" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    <g transform="translate(256 260) scale(1.14) translate(-256 -248)">
+        
+        <rect x="173" y="102" width="26" height="76" rx="6" fill="#F5B000"/>
+        <rect x="163" y="130.7" width="46" height="18" rx="9" fill="#F5B000"/>
+        <circle cx="186" cy="100" r="14" fill="#F5B000"/>
+        <rect x="243" y="82" width="26" height="96" rx="6" fill="#F5B000"/>
+        <rect x="233" y="119.7" width="46" height="18" rx="9" fill="#F5B000"/>
+        <circle cx="256" cy="80" r="14" fill="#F5B000"/>
+        <rect x="313" y="102" width="26" height="76" rx="6" fill="#F5B000"/>
+        <rect x="303" y="130.7" width="46" height="18" rx="9" fill="#F5B000"/>
+        <circle cx="326" cy="100" r="14" fill="#F5B000"/>
+        <rect x="120" y="176" width="272" height="28" rx="12" fill="#F5B000"/>
+        <rect x="138" y="196" width="236" height="236" rx="30" fill="#F5B000"/>
+        <circle cx="256" cy="306" r="80" fill="#002F6C"/>
+        <path d="M 216,308 L 245,337 L 298,276" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
     </g>
 </svg>

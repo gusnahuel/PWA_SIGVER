@@ -2,14 +2,14 @@
  * SIGVER - Mapa: capas, marcadores con clustering, filtros, tarjeta del
  * equipo (celular), popup (escritorio) y "mi ubicación".
  */
-import { estado } from './estado.js?v=138';
-import { fetchConToken } from './api.js?v=138';
+import { estado } from './estado.js?v=139';
+import { fetchConToken } from './api.js?v=139';
 import {
     calcularDistanciaMetros, escapeHtml, haceCuanto, nombreSubestacion, rumboCardinal, textoDistancia,
-} from './util.js?v=138';
-import { cerrarMenu, esEscritorio, registrarAcciones, setStatus, showToast } from './ui.js?v=138';
-import { abrirFormularioVerificacion } from './verificacion-etc.js?v=138';
-import { abrirFormularioRegulador } from './verificacion-regulador.js?v=138';
+} from './util.js?v=139';
+import { cerrarMenu, esEscritorio, registrarAcciones, setStatus, showToast } from './ui.js?v=139';
+import { abrirFormularioVerificacion } from './verificacion-etc.js?v=139';
+import { abrirFormularioRegulador } from './verificacion-regulador.js?v=139';
 
 // Nombres para mostrar (con tildes y en minúscula salvo la primera letra);
 // un código que no esté acá se muestra igual, pasado a frase

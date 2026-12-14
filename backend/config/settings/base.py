@@ -266,10 +266,10 @@ JAZZMIN_SETTINGS = {
     "site_title": "SIGVER Admin",
     "site_header": "SIGVER",
     "site_brand": "SIGVER",
-    "site_logo": "icons/icon-maskable.svg",  # pin con tilde: el mismo dibujo que la app
+    "site_logo": "icons/icon-maskable.svg",  # regulador con sello de verificado: el mismo dibujo que la app
     "site_logo_classes": "",            # el logo es cuadrado: sin recorte circular
-    "login_logo": "icons/icon-maskable.svg",  # pin con tilde: el mismo dibujo que la app
-    "site_icon": "icons/icon-maskable.svg",  # pin con tilde: el mismo dibujo que la app
+    "login_logo": "icons/icon-maskable.svg",  # regulador con sello de verificado: el mismo dibujo que la app
+    "site_icon": "icons/icon-maskable.svg",  # regulador con sello de verificado: el mismo dibujo que la app
     "welcome_sign": "Gestión de reclamos, verificaciones e inventario",
     "copyright": "ANDE · Departamento de Operación",
     "search_model": ["operaciones.Reclamo", "inventario.Sitio"],

@@ -2,13 +2,13 @@
  * SIGVER - Trabajo sin conexión: cola de verificaciones, altas de equipos y evidencias de reclamos (IndexedDB), contadores
  * de pendientes, estado de la conexión y sincronización automática.
  */
-import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=138';
-import { fetchConTimeout, describirErrorServidor } from './api.js?v=138';
-import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=138';
-import { estado } from './estado.js?v=138';
-import { agregarElementos, agregarEnsayosPat } from './util.js?v=138';
-import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=138';   // import circular: solo al enviar
-import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=138';   // import circular: solo al enviar
+import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=139';
+import { fetchConTimeout, describirErrorServidor } from './api.js?v=139';
+import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=139';
+import { estado } from './estado.js?v=139';
+import { agregarElementos, agregarEnsayosPat } from './util.js?v=139';
+import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=139';   // import circular: solo al enviar
+import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=139';   // import circular: solo al enviar
 
 let isSyncing = false;
 let cantidadPendientes = 0;
