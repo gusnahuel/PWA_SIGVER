@@ -3,6 +3,7 @@
 # SIGVER - Copia de seguridad
 # Guarda la base de datos (pg_dump) y las fotos (media) en backups/,
 # con la fecha en el nombre, y borra las copias de más de DIAS_A_GUARDAR días.
+# Después limpia las sesiones vencidas de la app (ya quedaron en la copia).
 #
 # Uso:            scripts/backup.sh
 # Automático:     scripts/backup.sh --si-falta, cada hora con cron (ver README):
@@ -41,4 +42,11 @@ echo "  fotos:         $(du -h "$FOTOS" | cut -f1)"
 # 3. Borrar las copias viejas
 BORRADAS=$(find "$DESTINO" -name 'sigver_*' -mtime +"$DIAS_A_GUARDAR" -print -delete | wc -l)
 echo "  copias de más de $DIAS_A_GUARDAR días borradas: $BORRADAS"
+# 4. Sesiones de la app ya vencidas (llaves de renovación de más de 7 días): no sirven
+#    para nada y la tabla crecería sin límite. Si falla, la copia ya está hecha.
+if docker compose exec -T web python manage.py flushexpiredtokens > /dev/null; then
+    echo "  sesiones vencidas de la app: borradas"
+else
+    echo "  AVISO: no se pudieron borrar las sesiones vencidas (la copia está bien)"
+fi
 echo "[$(date '+%F %T')] Listo"

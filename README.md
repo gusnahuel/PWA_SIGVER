@@ -106,7 +106,8 @@ scripts/version.sh   # sube el ?v= en todos los archivos y corre collectstatic
 
 `scripts/backup.sh` guarda en `backups/` la base de datos (`sigver_db_<fecha>.dump`) y
 las fotos (`sigver_media_<fecha>.tar.gz`). Comprueba que la copia de la base se pueda leer
-y borra las de más de 14 días. La carpeta `backups/` está en `.gitignore`.
+y borra las de más de 14 días. Al terminar, borra las sesiones vencidas de la app
+(`flushexpiredtokens`), que ya quedaron guardadas en la copia. La carpeta `backups/` está en `.gitignore`.
 
 **Automática, una vez por día** (`crontab -e` y agregar la línea). Corre cada hora pero
 con `--si-falta` solo copia si todavía no hay una de hoy: si la PC estaba apagada o

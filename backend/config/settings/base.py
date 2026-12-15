@@ -277,7 +277,9 @@ JAZZMIN_SETTINGS = {
 
     # Menú: primero el trabajo diario, después los datos de la red, al final la configuración
     "navigation_expanded": True,
-    "hide_apps": ["auth"],  # Grupos se muestra dentro de "Usuarios y accesos"
+    "hide_apps": ["auth", "token_blacklist"],  # Grupos se muestra dentro de "Usuarios y accesos";
+    # token_blacklist (sesiones de la app) es técnico y en inglés: se maneja solo
+    # (rotación, cierre de sesión, cambio de contraseña) y backup.sh borra las vencidas.
     "hide_models": [
         # Se ven dentro de su ficha (verificación, ensayo o componente)
         "operaciones.MedicionTermografia",
