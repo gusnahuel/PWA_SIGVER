@@ -1,0 +1,12 @@
+# ==========================================
+# SIGVER - Ajustes de DESARROLLO
+# ==========================================
+# Docker Compose suma este archivo solo cuando se usa "docker compose" sin -f,
+# como en esta PC. No se usa:
+# - en el modo ngrok (scripts/ngrok.sh nombra sus archivos con -f), que imita producción;
+# - en el servidor, si su .env tiene COMPOSE_FILE=docker-compose.yml (ver .env.example).
+services:
+  web:
+    # --reload: gunicorn se reinicia solo al guardar un .py (en producción gasta
+    # recursos vigilando archivos y podría reiniciar a mitad de un envío)
+    command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --reload --timeout 120

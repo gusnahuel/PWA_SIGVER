@@ -1,19 +1,38 @@
 # ==========================================
-# SIGVER - Docker Compose (desarrollo)
+# SIGVER - Docker Compose (producción)
+# En la PC de desarrollo se le suma docker-compose.override.yml (ver README).
 # ==========================================
+
+# Común a los tres servicios:
+# - Hora de Paraguay en los registros (Django ya guarda las fechas con zona horaria;
+#   esto es para que logs/errores.log y "docker compose logs" no queden en UTC).
+# - Registros de Docker con tope: 3 archivos de 10 MB por servicio. Sin esto
+#   crecen sin límite y pueden llenar el disco.
+x-comun: &comun
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-hora: &hora
+  TZ: America/Asuncion
+
 services:
   db:
     image: postgis/postgis:15-3.3
     container_name: sigver_db
-    restart: unless-stopped
+    <<: *comun
     environment:
+      <<: *hora
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"  # solo desde esta PC (DBeaver, psql); la app usa la red interna
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 5s
@@ -27,8 +46,10 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: sigver_web
-    restart: unless-stopped
-    command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --reload --timeout 120
+    <<: *comun
+    environment:
+      <<: *hora
+    command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 120
     entrypoint: /app/entrypoint.sh
     volumes:
       - ./backend:/app
@@ -36,7 +57,7 @@ services:
       - media_data:/app/media
       - static_data:/app/staticfiles
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"  # solo para depurar desde esta PC; el acceso normal es por nginx (80/443)
     env_file:
       - .env
     depends_on:
@@ -48,7 +69,9 @@ services:
   nginx:
     image: nginx:alpine
     container_name: sigver_nginx
-    restart: unless-stopped
+    <<: *comun
+    environment:
+      <<: *hora
     ports:
       - "80:80"
       - "443:443"

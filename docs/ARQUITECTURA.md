@@ -1,92 +1,230 @@
-# 🏗️ Arquitectura del Sistema SIGVER
+# Arquitectura de SIGVER
 
-Documento de decisiones arquitectónicas para la tesis.
+Decisiones de arquitectura del sistema y sus razones (ADR: *Architecture Decision Records*).
+Cada decisión dice qué se eligió, por qué, y qué se descartó cuando corresponde.
+El uso del sistema está en el README; el diseño visual, en DESIGN.md.
 
 ---
 
 ## 1. Contexto
 
-ANDE requiere digitalizar la verificación en campo de:
-- **344 Equipos Telecomandados (ETC)**
-- **55 Reguladores de Tensión**
+ANDE necesita registrar en forma digital las verificaciones en campo de los
+**reguladores de tensión** y los **equipos telecomandados (ETC)** de la red de
+distribución, y hacer el seguimiento de los reclamos que surgen de ellas.
 
-Distribuidos en los departamentos de Itapúa, Misiones y Ñeembucú.
+Inventario cargado en el sistema:
 
-Los técnicos operan en zonas con conectividad limitada, por lo que la aplicación debe funcionar offline y sincronizar cuando haya red disponible.
+| Elemento | Cantidad |
+|---|---|
+| Secciones regionales | 3 (Encarnación, Misiones, Pilar) |
+| Agencias | 16 |
+| Subestaciones | 19 |
+| Alimentadores | 90 |
+| Sitios de reguladores | 54 |
+| Equipos telecomandados (ETC) | 313 |
+
+Los técnicos trabajan en rutas y zonas rurales con poca o ninguna señal, con el
+celular en la mano y a pleno sol. Por eso la aplicación tiene que funcionar sin
+conexión y enviar lo pendiente cuando vuelve la red.
 
 ---
 
-## 2. Decisiones arquitectónicas (ADRs)
+## 2. Arquitectura general
 
-### ADR-001: Uso de PWA en lugar de aplicación nativa
-**Decisión:** Progressive Web App.
-
-**Razones:** multiplataforma, actualización automática, soporte offline con Service Workers, menor costo.
-
-### ADR-002: Django + DRF como backend
-**Decisión:** Django 5 + Django REST Framework.
-
-**Razones:** ORM maduro, admin autogenerado, GeoDjango nativo, estándar en la industria.
-
-### ADR-003: PostgreSQL + PostGIS
-**Decisión:** PostgreSQL 15 con PostGIS 3.3.
-
-**Razones:** índices GIST, tipo `geography`, estándar OGC, integración con GeoDjango.
-
-### ADR-004: JavaScript vanilla (sin framework SPA)
-**Decisión:** JS ES6 modules, sin React/Vue/Svelte.
-
-**Razones:** menor complejidad, mejor rendimiento en gama baja, adecuado al alcance (KISS de Pressman).
-
-### ADR-005: Offline-first con IndexedDB
-**Decisión:** IndexedDB como cola de salida (outbox) + Service Worker para cacheo.
-
-**Razones:** soporta Blobs (fotos), permite Background Sync, estrategias de cacheo diferenciadas.
-
-### ADR-006: JWT para autenticación
-**Decisión:** JWT con `djangorestframework-simplejwt`.
-
-**Razones:** stateless, ideal para PWA, roles en el token, renovación con refresh token.
-
-### ADR-007: 4 roles con permisos por agencia
-**Roles:** técnico_campo, supervisor_zona, admin_eam, consulta.
-
-### ADR-008: Docker para despliegue reproducible
-**Decisión:** Docker Compose con 3 servicios: `db`, `web`, `nginx`.
-
-### ADR-009: Verificaciones diferenciadas
-**Decisión:** modelos separados (`Verificacion` para reguladores, `VerificacionETC` para ETC).
-
-### ADR-010: Mediciones como tablas relacionales (no JSON)
-**Modelos:** PuntoInspeccionTermografia, MedicionTermografia, EnsayoPAT, LecturaPAT.
+```
+Celular (PWA)                         Servidor (Docker Compose)
+┌──────────────────────┐   HTTPS    ┌─────────────────────────────────────────┐
+│ Interfaz (JS ES6)    │──────────► │ nginx ── archivos de la PWA, fotos       │
+│ Service Worker       │            │   │                                      │
+│ IndexedDB (cola)     │            │   └──► Django + DRF (gunicorn)           │
+└──────────────────────┘            │          ├── API REST (JWT)              │
+                                    │          ├── Admin (Jazzmin)             │
+PC de supervisores (navegador) ───► │          └── Actas PDF (WeasyPrint)      │
+                                    │               │                          │
+                                    │               ▼                          │
+                                    │        PostgreSQL 15 + PostGIS 3.3       │
+                                    └─────────────────────────────────────────┘
+```
 
 ---
 
 ## 3. Modelo de datos (resumen)
+
+```
 SeccionRegional
-└── Agencia
-├── Personal (1:1 opcional con Usuario)
-└── Alimentador
-└── Sitio
-├── Componente (reguladores)
-│ ├── ElementoEquipo (1:N)
-│ ├── Verificacion
-│ │ ├── MedicionTermografia (1:N)
-│ │ ├── EnsayoPAT (1:N)
-│ │ │ └── LecturaPAT (1:N)
-│ │ └── Reclamo (1:N)
-└── EquipoETC
-└── VerificacionETC
+├── Agencia
+│   └── Personal ─────────── (1:1 opcional) Usuario
+└── SubEstacion
+    └── Alimentador
+        ├── Sitio (pertenece a una Agencia)
+        │   └── Componente (regulador)
+        │       ├── ElementoEquipo (1:N)
+        │       └── Verificacion (1:N)
+        │           ├── MedicionTermografia (1:N) ── PuntoInspeccionTermografia
+        │           └── EnsayoPAT (1:N)
+        │               └── LecturaPAT (1:N)
+        └── EquipoETC
+            └── VerificacionETC (1:N) ── TipoFallaETC (N:M)
 
-Usuario (auth)
+Reclamo (de una Verificacion/Componente o de una VerificacionETC/EquipoETC)
+└── HistorialReclamo (1:N): cada cambio de estado, con usuario, fecha y motivo
+
+Usuario
 ├── rol
-└── agencias_asignadas (M:N con Agencia)
-
-text
+└── agencias_asignadas (N:M con Agencia)
+```
 
 ---
 
-## 4. Estado del documento
+## 4. Decisiones
 
-- **Última actualización:** 13/10/2026
-- **Estado:** Diseño cerrado, listo para implementación.
+### ADR-001: Aplicación web instalable (PWA) en lugar de aplicación nativa
+**Decisión:** Progressive Web App.
+**Razones:** un solo desarrollo para Android, iPhone y PC; se instala desde el
+navegador sin pasar por una tienda de aplicaciones; se actualiza sola; tiene acceso
+a cámara, GPS y almacenamiento local, y funciona sin conexión gracias al Service Worker.
+**Descartado:** aplicación nativa (dos desarrollos y publicación en tiendas).
+
+### ADR-002: Django + Django REST Framework en el servidor
+**Decisión:** Django 5 con Django REST Framework.
+**Razones:** ORM maduro, panel de administración incluido, soporte geográfico
+nativo (GeoDjango) y amplia documentación.
+
+### ADR-003: PostgreSQL + PostGIS
+**Decisión:** PostgreSQL 15 con PostGIS 3.3.
+**Razones:** columnas de tipo `geography` que miden distancias en metros sobre el
+elipsoide, índices espaciales y estándares OGC, integrado con GeoDjango.
+
+### ADR-004: JavaScript sin framework
+**Decisión:** módulos ES6 nativos, sin React, Vue ni Svelte, y sin paso de compilación.
+**Razones:** menos complejidad, carga rápida en celulares de gama baja y un alcance
+que no justifica un framework.
+
+### ADR-005: Funcionamiento sin conexión con IndexedDB
+**Decisión:** cada verificación, con sus fotos, se guarda primero en IndexedDB
+(cola de salida) y se envía cuando hay red.
+**Razones:** IndexedDB guarda archivos (fotos) y sobrevive al cierre de la app.
+**Cómo funciona:**
+- Cada envío lleva un identificador único generado en el celular (`client_uuid`).
+  Si un envío se repite por un corte de red, el servidor no lo duplica.
+- La app reintenta al recuperar la conexión y cada cierto tiempo.
+- No se usa *Background Sync*, porque Safari en iPhone no lo soporta.
+- Las fotos se comprimen en el celular antes de guardarse: 1024 px de ancho, JPEG.
+
+### ADR-006: Autenticación con JWT
+**Decisión:** JWT con `djangorestframework-simplejwt`.
+**Razones:** encaja con una app que trabaja sin conexión y habla con una API.
+**Detalles:**
+- El token de acceso dura 60 minutos y el de renovación 7 días.
+- El token de renovación rota en cada uso, y los usados se revocan (lista negra).
+- Cerrar sesión o cambiar la contraseña revoca los tokens de ese usuario.
+- La copia de seguridad diaria borra los tokens vencidos.
+
+### ADR-007: Cuatro roles con alcance por agencia
+**Roles:**
+- **Técnico de campo:** verifica y ejecuta los reclamos que tiene asignados.
+- **Supervisor de zona:** asigna, valida y rechaza, en sus agencias.
+- **Administrador EAM:** todo el sistema.
+- **Consulta:** solo lectura.
+
+**Razones:** cada usuario ve y modifica solo lo de las agencias que tiene asignadas.
+El mismo filtro se aplica en la API y en el admin.
+
+### ADR-008: Docker Compose para un despliegue reproducible
+**Decisión:** tres servicios: `db` (PostGIS), `web` (Django con gunicorn) y `nginx`.
+**Detalles:**
+- `docker-compose.yml` es la configuración de producción.
+- `docker-compose.override.yml` agrega la recarga automática solo en desarrollo.
+- Solo nginx (puertos 80 y 443) atiende pedidos desde la red. La base y Django
+  quedan accesibles únicamente desde la propia máquina.
+
+### ADR-009: Verificaciones distintas para reguladores y ETC
+**Decisión:** dos modelos, `Verificacion` (reguladores) y `VerificacionETC`.
+**Razones:** la del regulador es extensa: datos, fotos, equipos, termografía,
+puesta a tierra y reclamo. La del ETC es corta: estado, fallas de una lista fija y foto.
+Un modelo único tendría la mayoría de los campos vacíos.
+
+### ADR-010: Mediciones en tablas relacionales, no en JSON
+**Modelos:** `PuntoInspeccionTermografia`, `MedicionTermografia`, `EnsayoPAT`, `LecturaPAT`.
+**Razones:** se pueden validar, filtrar y comparar entre verificaciones con consultas SQL.
+
+### ADR-011: CSS propio con variables compartidas, en lugar de Tailwind
+**Decisión:** hojas de estilo propias. Colores, tamaños y estados salen de un solo
+archivo (`tokens.css`), que usan tanto la PWA como el admin.
+**Razones:**
+- No hay paso de compilación (ver ADR-004).
+- La app y el admin comparten una sola fuente de colores.
+- El admin usa Bootstrap (Jazzmin), y Tailwind sería un segundo sistema de estilos que mantener.
+
+**Descartado:** Tailwind, que figuraba en el plan inicial.
+
+### ADR-012: Service Worker escrito a mano, en lugar de Workbox
+**Decisión:** `frontend/sw.js` propio.
+**Estrategias:**
+- La interfaz de la app se guarda al instalar.
+- Los mapas base: primero lo guardado, y se actualiza en segundo plano.
+- La API: primero la red y, sin conexión, la última respuesta guardada.
+
+**Razones:** son pocas reglas, se entienden leyendo un solo archivo y no
+agregan una dependencia con paso de compilación.
+
+### ADR-013: Jazzmin para el panel de supervisores
+**Decisión:** el admin de Django con el tema Jazzmin, adaptado con los colores de
+`tokens.css` y para usarse desde el celular.
+**Razones:** listados, filtros, búsqueda y formularios ya resueltos. Las colas de
+trabajo del supervisor, como "pendientes de validación" o "vencidos", se armaron
+como filtros del admin.
+**Descartado:** un panel hecho a medida, por mucho más desarrollo para el mismo resultado.
+
+### ADR-014: Actas en PDF con WeasyPrint
+**Decisión:** el servidor arma el acta de cada verificación como HTML y la convierte
+a PDF con WeasyPrint.
+**Razones:** el acta se diseña con HTML y CSS, como el resto del sistema, y sale
+igual desde cualquier dispositivo.
+
+### ADR-015: La distancia al equipo la calcula el servidor
+**Decisión:** el celular envía su posición GPS y la precisión. El servidor calcula
+con PostGIS la distancia al equipo y decide si la ubicación coincide:
+- hasta 50 m: coincide;
+- hasta 300 m: aproximada;
+- más lejos: no coincide.
+
+**Razones:** es la prueba de que la verificación se hizo en el lugar, y no depende de
+lo que declare el usuario ni de un cálculo en el celular, que se podría alterar.
+
+### ADR-016: Ciclo de estados de los reclamos en un solo lugar
+**Decisión:** las transiciones permitidas, quién puede hacer cada una y cuáles exigen
+un motivo están definidas en `apps/operaciones/reclamos.py`. Las usan la API y el admin.
+**Ciclo:** Abierto → Asignado → En proceso → Pendiente de validación → Cerrado.
+Desde cualquier estado activo, el supervisor puede rechazarlo.
+**Razones:**
+- Segregación de funciones: la persona asignada ejecuta el trabajo, con foto del
+  antes y del después, y el supervisor valida. Nadie valida su propio trabajo.
+- Cada cambio queda en el historial.
+
+**Plazos:**
+- Crítica: 24 h.
+- Alta: 72 h.
+- Media: 7 días.
+- Baja: 30 días.
+
+Son valores propuestos, a confirmar con ANDE.
+
+### ADR-017: Pruebas con usuarios reales por medio de ngrok
+**Decisión:** `scripts/ngrok.sh` publica el sistema con HTTPS válido y una dirección fija.
+**Razones:** los supervisores pueden probar desde su celular, con datos móviles,
+sin instalar certificados. Mientras corre, Django usa la configuración de producción.
+
+### ADR-018: Copias de seguridad diarias, fuera de la PC y probadas
+**Decisión:**
+- `scripts/backup.sh` guarda cada día una copia de la base y conserva 14 días.
+- Las fotos van a una carpeta espejo a la que cada día se suman solo las nuevas.
+- Sube las copias de la base y las fotos nuevas a Google Drive con rclone. La base se conserva ahí 90 días.
+- `scripts/probar-restauracion.sh` comprueba que la última copia de la base se pueda
+  restaurar y que todas las fotos del sistema estén en el espejo.
+- `scripts/backup.sh --estado` informa si la última copia falló, para conectarlo a una alerta.
+
+**Razones:**
+- Una copia en el mismo disco no protege de una falla del disco, y una copia que nunca se restauró no está comprobada.
+- **Fotos en espejo y no en copias diarias completas:** una foto subida nunca cambia, así que 14 copias de la misma foto no protegen más que una. Con copias completas, el espacio crecería como el total de fotos multiplicado por los días guardados: unos 56 GB al año con un uso de 20 verificaciones diarias, contra unos 4 GB con el espejo. En la instalación de ANDE, el destino de las
+copias lo define el área de informática.

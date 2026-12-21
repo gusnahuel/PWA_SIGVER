@@ -12,10 +12,12 @@ PWA offline-first para la verificación en campo de equipos telecomandados (ETC)
 
 ## 🧱 Stack
 
-- **Backend:** Django 5 + Django REST Framework + JWT
+- **Backend:** Django 5 + Django REST Framework + JWT (Simple JWT, con rotación y revocación)
+- **Panel de administración:** admin de Django con Jazzmin
 - **Base de datos:** PostgreSQL 15 + PostGIS 3.3
-- **Frontend:** JavaScript ES6 modules + Leaflet + Tailwind CSS v4
-- **Offline:** IndexedDB + Service Worker (Workbox)
+- **Frontend:** JavaScript ES6 modules (sin framework) + Leaflet; CSS propio con variables compartidas con el admin (`tokens.css`)
+- **Offline:** IndexedDB (cola de envíos) + Service Worker propio (`frontend/sw.js`)
+- **Actas en PDF:** WeasyPrint
 - **Contenedores:** Docker + Docker Compose + Nginx
 
 ## 📁 Estructura
@@ -25,8 +27,8 @@ sigver/
 ├── backend/   # API Django
 ├── frontend/  # PWA
 ├── nginx/     # Configuración del proxy inverso
-├── scripts/   # Certificado local, ngrok, versión de la PWA, copia de seguridad
-└── docs/      # Documentación y decisiones arquitectónicas
+├── scripts/   # Certificado local, ngrok, versión de la PWA, copia de seguridad, prueba de restauración y pruebas automáticas
+└── docs/      # Arquitectura (ARQUITECTURA.md) e instalación en servidor (INSTALACION.md)
 ```
 
 El sistema de diseño (colores, estados, componentes, cómo se escribe) está en [DESIGN.md](DESIGN.md).
@@ -52,6 +54,20 @@ docker compose exec web python manage.py createsuperuser
 # API:      http://localhost/api/
 # Desde celulares u otras PCs de la red: https://<IP-de-la-PC>/ (ver abajo)
 ```
+
+**Desarrollo y producción.** `docker-compose.yml` es la configuración de producción.
+En esta PC, `docker compose` le suma solo `docker-compose.override.yml`, que activa la
+recarga automática de Django al guardar un `.py`. En el modo ngrok y en el servidor no
+hay recarga: después de cambiar código, `docker compose restart web`. En el servidor,
+el `.env` lleva `COMPOSE_FILE=docker-compose.yml` para que no se sume el archivo de desarrollo.
+
+La imagen de Docker instala solo `backend/requirements.txt`. Las herramientas de
+desarrollo (ruff, pytest) van en el entorno virtual de la PC:
+`pip install -r backend/requirements-dev.txt`.
+
+**Pruebas automáticas:** `scripts/test.sh` (todas, unos 3 minutos) o
+`scripts/test.sh apps.operaciones` (una app). Usan una base temporal y siempre la
+configuración de desarrollo, así que funcionan también con el modo ngrok activo.
 
 ### HTTPS y celulares de prueba
 
@@ -104,9 +120,12 @@ scripts/version.sh   # sube el ?v= en todos los archivos y corre collectstatic
 
 ### Copia de seguridad
 
-`scripts/backup.sh` guarda en `backups/` la base de datos (`sigver_db_<fecha>.dump`) y
-las fotos (`sigver_media_<fecha>.tar.gz`). Comprueba que la copia de la base se pueda leer
-y borra las de más de 14 días. Al terminar, borra las sesiones vencidas de la app
+`scripts/backup.sh` guarda en `backups/`:
+- **La base de datos:** una copia por día (`sigver_db_<fecha>.dump`). Comprueba que se
+  pueda leer y borra las de más de 14 días.
+- **Las fotos:** una carpeta espejo (`backups/fotos/`) a la que cada día se suman solo las
+  fotos nuevas. Una foto subida nunca cambia, así que no hace falta copiarlas todas cada
+  día. El espejo no borra: una foto eliminada en el sistema sigue en la copia. Al terminar, borra las sesiones vencidas de la app
 (`flushexpiredtokens`), que ya quedaron guardadas en la copia. La carpeta `backups/` está en `.gitignore`.
 
 **Automática, una vez por día** (`crontab -e` y agregar la línea). Corre cada hora pero
@@ -117,9 +136,32 @@ suspendida, la copia se hace en la primera hora en que esté prendida.
 0 * * * * /ruta/a/sigver/scripts/backup.sh --si-falta >> /ruta/a/sigver/backups/backup.log 2>&1
 ```
 
-Una copia en el mismo disco no sirve si el disco se rompe: copiar `backups/` de vez en
-cuando a un disco externo o a la nube, o guardarla ahí directamente con
-`BACKUP_DIR=/media/disco/sigver scripts/backup.sh`.
+**Copia fuera de la PC (Google Drive).** Una copia en el mismo disco no sirve si el disco
+se rompe. Con [rclone](https://rclone.org) configurado, cada copia nueva de la base se sube sola
+a la carpeta `SIGVER-copias` de Drive, donde se guarda 90 días, y las fotos nuevas a
+`SIGVER-copias/fotos`. Si no hay internet, se reintenta
+en la próxima hora. Configuración, una sola vez:
+
+```bash
+sudo apt install rclone
+rclone config    # n (nuevo) → nombre: sigver-drive → tipo: drive → Enter en todo lo demás;
+                 # se abre el navegador para autorizar la cuenta de Google
+scripts/backup.sh   # la primera copia ya debe decir "Google Drive: subida"
+```
+
+Sin rclone configurado, la copia sigue funcionando igual y este paso no hace nada.
+Los respaldos tienen datos personales del personal (nombres, usuarios, contraseñas
+cifradas): en la instalación de ANDE, usar el destino que defina el área de informática
+(`BACKUP_REMOTO=<remoto>:<carpeta>`) y no una cuenta personal.
+
+**¿Salió bien la última copia?** `scripts/backup.sh --estado` muestra el resultado
+guardado en `backups/ESTADO.txt` (OK, AVISO si no se pudo subir a Drive, o FALLO).
+Termina con error si la copia falló o si no hubo ninguna en 26 horas, así que una
+herramienta de monitoreo puede usarlo para avisar.
+
+**Probar que las copias sirven** (una vez por mes): `scripts/probar-restauracion.sh`
+restaura la última copia en una base temporal, compara tabla por tabla con la real y la
+borra. No toca los datos reales.
 
 **Restaurar** (reemplaza los datos actuales: hacer antes una copia de lo que haya):
 
@@ -128,7 +170,7 @@ docker compose stop web
 docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
 docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' < backups/sigver_db_<fecha>.dump
 docker compose start web
-docker compose exec -T web tar xzf - -C /app < backups/sigver_media_<fecha>.tar.gz
+docker compose cp backups/fotos/. web:/app/media/     # fotos: agrega las que falten
 ```
 
 ### Registro de errores
@@ -151,8 +193,9 @@ Ejemplo de línea:
 
 ## 📚 Documentación
 
-- `docs/ARQUITECTURA.md`: decisiones arquitectónicas
-- `docs/PROGRESO.md`: checklist de avance
+- `docs/ARQUITECTURA.md`: arquitectura, modelo de datos y decisiones de diseño con sus razones
+- `docs/INSTALACION.md`: instalación en un servidor, actualización y mantenimiento
+- `DESIGN.md`: diseño visual (colores, tipografía, componentes)
 
 ## 🔐 Roles del sistema
 
