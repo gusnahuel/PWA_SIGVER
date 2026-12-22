@@ -4,17 +4,17 @@
  * Sin señal, la evidencia (foto, GPS, observaciones) se guarda en la cola del
  * celular y se envía sola, igual que las verificaciones.
  */
-import { estado } from './estado.js?v=139';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=139';
-import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=139';
-import { guardarVerificacionOffline } from './db.js?v=139';
-import { actualizarContadorPendientes, obtenerPendientesPropios } from './sync.js?v=139';   // import circular: solo en funciones
+import { estado } from './estado.js?v=140';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=140';
+import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=140';
+import { guardarVerificacionOffline } from './db.js?v=140';
+import { actualizarContadorPendientes, obtenerPendientesPropios } from './sync.js?v=140';   // import circular: solo en funciones
 import {
     abrirModal, abrirPanel, cerrarMenu, cerrarModal, esEscritorio, marcarNav, menuAbierto, ponerBadge,
     registrarAcciones, showToast,
-} from './ui.js?v=139';
-import { esGestor } from './sesion.js?v=139';
-import { cerrarTarjetaEquipo } from './mapa.js?v=139';
+} from './ui.js?v=140';
+import { esGestor } from './sesion.js?v=140';
+import { cerrarTarjetaEquipo } from './mapa.js?v=140';
 
 const GRUPOS_RECLAMOS = {
     abiertos: ['ABIERTO', 'ASIGNADO'],
@@ -25,7 +25,7 @@ const NOMBRE_PESTANA = { abiertos: 'Abiertos', proceso: 'En proceso', cerrados: 
 const TEXTO_VACIO = {
     abiertos: 'No hay reclamos abiertos.',
     proceso: 'No hay reclamos en proceso.',
-    cerrados: 'Todavía no hay reclamos cerrados.',
+    cerrados: 'No hay reclamos cerrados en los últimos 30 días.',
 };
 // Tonos: la misma tabla que el admin (ver tokens.css)
 const CLASE_PRIORIDAD = { CRITICA: 'chip-peligro', ALTA: 'chip-aviso', MEDIA: 'chip-info', BAJA: 'chip-neutro' };
@@ -72,18 +72,39 @@ export async function cargarMisReclamos({ silencioso = false } = {}) {
     }
 }
 
+// Pestaña «Cerrados»: solo los cerrados o rechazados en estos últimos días
+// (los activos llegan todos, sean de la fecha que sean)
+const DIAS_CERRADOS_EN_APP = 30;
+
 // Baja la lista y la guarda para verla sin señal. Devuelve la lista.
 async function traerReclamos() {
     // El servidor ya filtra por rol. Al técnico le acotamos a "sus" reclamos;
     // el supervisor ve todos los de sus agencias.
+    const params = new URLSearchParams({ cerrados_dias: DIAS_CERRADOS_EN_APP });
     const personalId = estado.usuario?.personal_id;
-    const filtro = personalId && !esGestor()
-        ? `?responsable_asignado=${encodeURIComponent(personalId)}`
-        : '';
-    const res = await fetchConToken(`/api/operaciones/reclamos/${filtro}`);
-    if (!res.ok) throw new Error('Error HTTP: ' + res.status);
-    const data = await res.json();
-    const reclamos = data.results || data;
+    if (personalId && !esGestor()) params.set('responsable_asignado', personalId);
+
+    // La API entrega de a 100: se recorren todas las páginas. Antes solo se leía
+    // la primera y un reclamo activo viejo podía quedar fuera de la lista.
+    const reclamos = [];
+    let url = `/api/operaciones/reclamos/?${params}`;
+    while (url) {
+        const res = await fetchConToken(url);
+        if (!res.ok) throw new Error('Error HTTP: ' + res.status);
+        const data = await res.json();
+        if (!Array.isArray(data.results)) return guardarCacheReclamos(data);   // sin paginación
+        reclamos.push(...data.results);
+        // "next" viene como dirección completa: se usa solo la ruta (mismo servidor)
+        url = null;
+        if (data.next) {
+            const siguiente = new URL(data.next);
+            url = siguiente.pathname + siguiente.search;
+        }
+    }
+    return guardarCacheReclamos(reclamos);
+}
+
+function guardarCacheReclamos(reclamos) {
     localStorage.setItem('sigver_reclamos_cache', JSON.stringify(reclamos));
     return reclamos;
 }
@@ -527,6 +548,8 @@ document.getElementById('btn-enviar-validacion').addEventListener('click', async
                 console.error('Error guardando la evidencia en el celular:', dbErr);
                 showToast('No se pudo guardar en el celular. Probá de nuevo.', 'error');
             }
+        } else if (err.name === 'FotoIlegible') {
+            showToast(err.message, 'error');
         } else {
             showToast('Error inesperado: ' + err.message, 'error');
         }

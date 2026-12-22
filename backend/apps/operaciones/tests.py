@@ -6,6 +6,7 @@ import json
 import shutil
 import tempfile
 import uuid
+from datetime import timedelta
 
 from django.contrib.admin.sites import site as admin_site
 from django.contrib.gis.geos import Point
@@ -265,6 +266,64 @@ def imagen_de_prueba(nombre='evidencia.jpg'):
     buffer = io.BytesIO()
     Image.new('RGB', (10, 10), 'blue').save(buffer, format='JPEG')
     return SimpleUploadedFile(nombre, buffer.getvalue(), content_type='image/jpeg')
+
+
+class ReclamoListaDeLaAppTests(BaseSigverTest):
+    """?cerrados_dias=N: la PWA recibe todos los activos y solo los cerrados recientes."""
+    url = '/api/operaciones/reclamos/'
+
+    def crear(self, numero, estado='ASIGNADO', cerrado_hace_dias=None):
+        reclamo = Reclamo.objects.create(
+            id_reclamo=numero, descripcion='x', estado=estado, agencia_responsable=self.agencia,
+            responsable_asignado=self.personal_tecnico,
+        )
+        if cerrado_hace_dias is not None:
+            Reclamo.objects.filter(pk=reclamo.pk).update(
+                fecha_cierre=timezone.now() - timedelta(days=cerrado_hace_dias))
+        return reclamo
+
+    def ids(self, res):
+        self.assertEqual(res.status_code, 200, res.data)
+        return {r['id_reclamo'] for r in res.data['results']}
+
+    def test_activos_siempre_y_cerrados_solo_recientes(self):
+        self.crear('REC-ACTIVO-VIEJO', 'EN_PROCESO')
+        Reclamo.objects.filter(id_reclamo='REC-ACTIVO-VIEJO').update(
+            fecha_reclamo=timezone.now() - timedelta(days=400))
+        self.crear('REC-CERRADO-RECIENTE', 'CERRADO', cerrado_hace_dias=5)
+        self.crear('REC-RECHAZADO-VIEJO', 'RECHAZADO', cerrado_hace_dias=90)
+        self.crear('REC-CERRADO-VIEJO', 'CERRADO', cerrado_hace_dias=31)
+
+        res = self.cliente(self.supervisor).get(self.url, {'cerrados_dias': 30})
+        self.assertEqual(self.ids(res), {'REC-ACTIVO-VIEJO', 'REC-CERRADO-RECIENTE'})
+
+    def test_sin_el_parametro_trae_todos(self):
+        # El admin y otros usos de la API no cambian
+        self.crear('REC-A')
+        self.crear('REC-C', 'CERRADO', cerrado_hace_dias=90)
+        self.assertEqual(self.ids(self.cliente(self.supervisor).get(self.url)), {'REC-A', 'REC-C'})
+
+    def test_se_combina_con_el_filtro_por_rol(self):
+        self.crear('REC-MIO', 'CERRADO', cerrado_hace_dias=1)
+        Reclamo.objects.create(id_reclamo='REC-AJENO', descripcion='x', agencia_responsable=self.otra_agencia,
+                               responsable_asignado=self.personal_otro)
+        res = self.cliente(self.tecnico).get(self.url, {'cerrados_dias': 30})
+        self.assertEqual(self.ids(res), {'REC-MIO'})
+
+    def test_valor_invalido_responde_400(self):
+        res = self.cliente(self.supervisor).get(self.url, {'cerrados_dias': 'treinta'})
+        self.assertEqual(res.status_code, 400)
+
+    def test_los_activos_viejos_no_quedan_fuera_por_la_paginacion(self):
+        """Antes la PWA leía solo la primera página (100): el activo más viejo desaparecía."""
+        viejo = self.crear('REC-ACTIVO-0000')
+        Reclamo.objects.filter(pk=viejo.pk).update(fecha_reclamo=timezone.now() - timedelta(days=365))
+        for n in range(100):
+            self.crear(f'REC-CERR-{n:04d}', 'CERRADO', cerrado_hace_dias=60)
+
+        primera = self.cliente(self.supervisor).get(self.url, {'cerrados_dias': 30})
+        self.assertEqual(self.ids(primera), {'REC-ACTIVO-0000'})
+        self.assertIsNone(primera.data['next'])
 
 
 class ReclamoValidacionTests(BaseSigverTest):
