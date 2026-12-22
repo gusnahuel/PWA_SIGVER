@@ -47,31 +47,48 @@ export function haceCuanto(fechaIso) {
     return `hace ${Math.round(dias / 30)} meses`;
 }
 
-// Achica las fotos antes de enviarlas o guardarlas offline (señal y espacio limitados)
+// Achica las fotos antes de enviarlas o guardarlas offline (señal y espacio limitados).
+// - Si el navegador no puede abrir la foto (archivo dañado o formato que no
+//   reconoce), rechaza con un error FotoIlegible y un mensaje para mostrar: el
+//   servidor también la rechazaría, y en la cola sin señal quedaría trabada.
+// - Si la foto se abre pero no se puede achicar (p. ej. falta memoria con una
+//   foto enorme), devuelve la original, que es válida.
+// Antes, en el primer caso la promesa no terminaba nunca y el formulario
+// quedaba colgado sin guardar nada.
 export function comprimirImagen(file, maxWidth = 1024, quality = 0.6) {
-    return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onload = (event) => {
-            const img = new Image();
-            img.src = event.target.result;
-            img.onload = () => {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onerror = () => {
+            URL.revokeObjectURL(url);
+            const error = new Error(`No se pudo abrir la foto "${file.name}". Sacala de nuevo o elegí otra.`);
+            error.name = 'FotoIlegible';
+            reject(error);
+        };
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+            try {
                 const canvas = document.createElement('canvas');
-                let width = img.width;
-                let height = img.height;
+                let width = img.naturalWidth;
+                let height = img.naturalHeight;
                 if (width > maxWidth) {
                     height = Math.round((height * maxWidth) / width);
                     width = maxWidth;
                 }
                 canvas.width = width;
                 canvas.height = height;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(img, 0, 0, width, height);
+                canvas.getContext('2d').drawImage(img, 0, 0, width, height);
                 canvas.toBlob((blob) => {
-                    resolve(new File([blob], file.name, { type: 'image/jpeg', lastModified: Date.now() }));
+                    resolve(blob
+                        ? new File([blob], file.name, { type: 'image/jpeg', lastModified: Date.now() })
+                        : file);
                 }, 'image/jpeg', quality);
-            };
+            } catch (err) {
+                console.warn('No se pudo achicar la foto; se usa la original:', err);
+                resolve(file);
+            }
         };
+        img.src = url;
     });
 }
 

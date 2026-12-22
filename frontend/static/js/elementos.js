@@ -5,8 +5,10 @@
  * Si el banco ya tiene unidades, el paso arranca con un resumen y «¿cambió algo?»:
  * casi siempre es solo revisar.
  */
-import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=140';
-import { abrirModal, cerrarModal, confirmar, limpiarErrores, marcarError, registrarAcciones } from './ui.js?v=140';
+import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=141';
+import {
+    abrirModal, cerrarModal, confirmar, limpiarErrores, marcarError, registrarAcciones, showToast,
+} from './ui.js?v=141';
 
 const FOTOS = ['equipo', 'placa', 'control'];
 const CAMPOS = {
@@ -148,8 +150,10 @@ FOTOS.forEach((que) => {
         if (!file) return;
         try {
             fotosTemporales[que] = await comprimirImagen(file);
-        } catch {
-            fotosTemporales[que] = file;
+        } catch (err) {
+            showToast(err.message, 'error');   // foto que no se puede abrir: no se adjunta
+            ev.target.value = '';
+            return;
         }
         ev.target.value = '';   // permite repetir la foto
         pintarFotos(indiceEdicion === -1 ? 0 : elementos[indiceEdicion].fotos_guardadas);

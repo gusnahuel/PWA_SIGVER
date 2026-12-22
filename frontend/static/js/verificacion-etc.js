@@ -2,16 +2,16 @@
  * SIGVER - Verificación de ETC (equipo telecomandado): formulario simple con
  * foto, fallas y reclamo opcional. Si no hay señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=140';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=140';
-import { estado } from './estado.js?v=140';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=140';
-import { comprimirImagen, generarIdLocal, generarUUID } from './util.js?v=140';
+import { guardarVerificacionOffline } from './db.js?v=141';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=141';
+import { estado } from './estado.js?v=141';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=141';
+import { comprimirImagen, generarIdLocal, generarUUID } from './util.js?v=141';
 import {
     abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio,
     marcarPanelGuardado, protegerPanel, repintarSegmentados, showToast,
-} from './ui.js?v=140';
-import { actualizarContadorPendientes } from './sync.js?v=140';
+} from './ui.js?v=141';
+import { actualizarContadorPendientes } from './sync.js?v=141';
 
 let equipoSeleccionadoId = null;
 let posicionActual = () => null;   // GPS del formulario abierto (ver gps.js)
@@ -140,7 +140,8 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
         try {
             fotoArchivo = await comprimirImagen(fotoArchivo);
         } catch (err) {
-            console.error('Error comprimiendo imagen:', err);
+            showToast(err.message, 'error');   // foto que no se puede abrir: hay que cambiarla
+            return;
         }
     }
 

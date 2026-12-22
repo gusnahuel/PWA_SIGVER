@@ -2,7 +2,7 @@
  * SIGVER - Service Worker
  * Estrategias de cacheo diferenciadas para PWA offline-first.
  */
-const CACHE_NAME = 'sigver-v140';
+const CACHE_NAME = 'sigver-v141';
 const TILE_CACHE = 'sigver-tiles-v102'; // no cambiar: borraría los mapas offline
 
 // Recursos que se cachean al instalar (app shell): con esto la app arranca
@@ -11,27 +11,27 @@ const APP_SHELL = [
     '/',
     // Con ?v=: nginx sirve /static/ como "immutable", hay que cambiar la URL en cada versión
     // (lo hace scripts/version.sh)
-    '/static/css/tokens.css?v=140',
-    '/static/css/style.css?v=140',
-    '/static/js/app.js?v=140',
-    '/static/js/db.js?v=140',
+    '/static/css/tokens.css?v=141',
+    '/static/css/style.css?v=141',
+    '/static/js/app.js?v=141',
+    '/static/js/db.js?v=141',
     // Módulos que importa app.js: si falta uno, la app no arranca sin conexión
-    '/static/js/estado.js?v=140',
-    '/static/js/util.js?v=140',
-    '/static/js/api.js?v=140',
-    '/static/js/ui.js?v=140',
-    '/static/js/sesion.js?v=140',
-    '/static/js/mapa.js?v=140',
-    '/static/js/busqueda.js?v=140',
-    '/static/js/gps.js?v=140',
-    '/static/js/verificacion-etc.js?v=140',
-    '/static/js/verificacion-regulador.js?v=140',
-    '/static/js/mediciones.js?v=140',
-    '/static/js/elementos.js?v=140',
-    '/static/js/reclamos.js?v=140',
-    '/static/js/alta-equipo.js?v=140',
-    '/static/js/sync.js?v=140',
-    '/static/js/actualizaciones.js?v=140',
+    '/static/js/estado.js?v=141',
+    '/static/js/util.js?v=141',
+    '/static/js/api.js?v=141',
+    '/static/js/ui.js?v=141',
+    '/static/js/sesion.js?v=141',
+    '/static/js/mapa.js?v=141',
+    '/static/js/busqueda.js?v=141',
+    '/static/js/gps.js?v=141',
+    '/static/js/verificacion-etc.js?v=141',
+    '/static/js/verificacion-regulador.js?v=141',
+    '/static/js/mediciones.js?v=141',
+    '/static/js/elementos.js?v=141',
+    '/static/js/reclamos.js?v=141',
+    '/static/js/alta-equipo.js?v=141',
+    '/static/js/sync.js?v=141',
+    '/static/js/actualizaciones.js?v=141',
     '/manifest.json',
     '/static/icons/icon.svg?v=4',
     // Librerías propias (antes venían de CDNs y no estaban garantizadas offline)

@@ -20,17 +20,17 @@
  *   sync.js        cola offline y sincronización automática
  *   actualizaciones.js  service worker y aviso de versión nueva
  */
-import { cerrarMenu, cerrarPaneles, iniciarSegmentados, marcarNav, registrarAcciones, setStatus } from './ui.js?v=140';
-import { haySesion, ocultarLogin, restaurarSesion } from './sesion.js?v=140';
-import { iniciarMapa } from './mapa.js?v=140';
-import { cargarFallas } from './verificacion-etc.js?v=140';
-import { cargarPuntosTermografia } from './mediciones.js?v=140';
-import { iniciarAvisoReclamos } from './reclamos.js?v=140';
-import { cargarAlimentadores } from './alta-equipo.js?v=140';
-import { actualizarContadorPendientes, iniciarSincronizacion, obtenerPendientesPropios } from './sync.js?v=140';
-import { registrarServiceWorker } from './actualizaciones.js?v=140';
-import './busqueda.js?v=140';
-import './verificacion-regulador.js?v=140';
+import { cerrarMenu, cerrarPaneles, iniciarSegmentados, marcarNav, registrarAcciones, setStatus } from './ui.js?v=141';
+import { haySesion, ocultarLogin, restaurarSesion } from './sesion.js?v=141';
+import { iniciarMapa } from './mapa.js?v=141';
+import { cargarFallas } from './verificacion-etc.js?v=141';
+import { cargarPuntosTermografia } from './mediciones.js?v=141';
+import { iniciarAvisoReclamos } from './reclamos.js?v=141';
+import { cargarAlimentadores } from './alta-equipo.js?v=141';
+import { actualizarContadorPendientes, iniciarSincronizacion, obtenerPendientesPropios } from './sync.js?v=141';
+import { registrarServiceWorker } from './actualizaciones.js?v=141';
+import './busqueda.js?v=141';
+import './verificacion-regulador.js?v=141';
 
 registrarAcciones({
     'ir-mapa': () => {

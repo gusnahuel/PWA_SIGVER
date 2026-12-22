@@ -4,20 +4,20 @@
  * mediciones: casi siempre es solo revisar lo cargado; las mediciones cambian en
  * cada visita y son las que deciden el reclamo, por eso van justo antes. Sin señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=140';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=140';
-import { estado } from './estado.js?v=140';
-import { fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=140';
+import { guardarVerificacionOffline } from './db.js?v=141';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=141';
+import { estado } from './estado.js?v=141';
+import { fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=141';
 import {
     agregarElementos, agregarEnsayosPat, comprimirImagen, escapeHtml, generarIdLocal, generarUUID, nivelTermografico,
-} from './util.js?v=140';
+} from './util.js?v=141';
 import {
     abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio,
     marcarPanelGuardado, pedirCierrePanel, protegerPanel, registrarAcciones, repintarSegmentados, showToast,
-} from './ui.js?v=140';
-import { actualizarContadorPendientes } from './sync.js?v=140';
-import { obtenerEnsayosPat, obtenerTermografias, reiniciarMediciones } from './mediciones.js?v=140';
-import { cargarElementos, elementosComoGuardados, estadoElementos, obtenerElementosParaEnviar } from './elementos.js?v=140';
+} from './ui.js?v=141';
+import { actualizarContadorPendientes } from './sync.js?v=141';
+import { obtenerEnsayosPat, obtenerTermografias, reiniciarMediciones } from './mediciones.js?v=141';
+import { cargarElementos, elementosComoGuardados, estadoElementos, obtenerElementosParaEnviar } from './elementos.js?v=141';
 
 const TOTAL_PASOS = 5;
 const FOTOS_REGULADOR = ['reg-foto-frontal', 'reg-foto-entorno', 'reg-foto-control'];
@@ -220,9 +220,15 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
         const file = document.getElementById(id).files[0];
         return file ? comprimirImagen(file) : undefined;
     };
-    const fotoFrontal = await comprimir('reg-foto-frontal');
-    const fotoEntorno = await comprimir('reg-foto-entorno');
-    const fotoControl = await comprimir('reg-foto-control');
+    let fotoFrontal, fotoEntorno, fotoControl;
+    try {
+        fotoFrontal = await comprimir('reg-foto-frontal');
+        fotoEntorno = await comprimir('reg-foto-entorno');
+        fotoControl = await comprimir('reg-foto-control');
+    } catch (err) {
+        showToast(err.message, 'error');   // foto que no se puede abrir: hay que cambiarla
+        return;
+    }
 
     const payloadBase = {
         id_verificacion: generarIdLocal('VERIF-REG'),

@@ -2,13 +2,13 @@
  * SIGVER - Trabajo sin conexión: cola de verificaciones, altas de equipos y evidencias de reclamos (IndexedDB), contadores
  * de pendientes, estado de la conexión y sincronización automática.
  */
-import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=140';
-import { fetchConTimeout, describirErrorServidor } from './api.js?v=140';
-import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=140';
-import { estado } from './estado.js?v=140';
-import { agregarElementos, agregarEnsayosPat } from './util.js?v=140';
-import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=140';   // import circular: solo al enviar
-import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=140';   // import circular: solo al enviar
+import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=141';
+import { fetchConTimeout, describirErrorServidor } from './api.js?v=141';
+import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=141';
+import { estado } from './estado.js?v=141';
+import { agregarElementos, agregarEnsayosPat } from './util.js?v=141';
+import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=141';   // import circular: solo al enviar
+import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=141';   // import circular: solo al enviar
 
 let isSyncing = false;
 let cantidadPendientes = 0;
@@ -73,11 +73,6 @@ export async function actualizarContadorPendientes() {
 const esAlta = (p) => p.tipo === 'alta_etc' || p.tipo === 'alta_regulador';
 const esEvidencia = (p) => p.tipo === 'evidencia_reclamo';
 
-// Errores 4xx que no se arreglan reintentando igual (datos inválidos, sin permiso,
-// conflicto, etc.): se marcan para revisión en lugar de quedar pendientes para siempre.
-// 401 (sesión vencida), 408 (timeout) y 429 (demasiados intentos) sí se reintentan.
-const esRechazoDefinitivo = (estado) => estado >= 400 && estado < 500 && ![401, 408, 429].includes(estado);
-
 function armarFormData(payload) {
     if (esAlta(payload)) return armarEnvioAlta(payload);
     if (esEvidencia(payload)) return armarEnvioEvidencia(payload);
@@ -85,7 +80,7 @@ function armarFormData(payload) {
     if (payload.tipo === 'regulador') {
         const excluidos = ['tipo', 'foto_frontal', 'foto_entorno', 'foto_control_unico',
             'mediciones_termografia', 'ensayos_pat', 'elementos', 'estado_sync', 'timestamp_local',
-            'ultimo_error', 'responsable', 'propietario'];
+            'ultimo_error', 'intentos_fallidos', 'responsable', 'propietario'];
         for (const key in payload) {
             if (!excluidos.includes(key) && payload[key] !== null && payload[key] !== undefined) {
                 formData.append(key, payload[key]);
@@ -115,6 +110,59 @@ function armarFormData(payload) {
         if (payload[campo] !== undefined && payload[campo] !== null) formData.append(campo, payload[campo]);
     });
     return { endpoint: '/api/operaciones/verificaciones-etc/', formData };
+}
+
+// Un 500 suele ser un error del servidor que se repite con los mismos datos:
+// después de estos intentos el envío pasa a «rechazado» (se reintenta a mano
+// desde Pendientes) en lugar de subir las fotos cada 20 segundos para siempre.
+const MAX_INTENTOS_ERROR_SERVIDOR = 3;
+// El servidor está caído o reiniciándose (nginx sin Django): es pasajero, como
+// estar sin señal, así que se reintenta solo y sin contar intentos.
+const ESTADOS_PASAJEROS = [401, 408, 429, 502, 503, 504];
+
+function queEs(payload) {
+    if (esAlta(payload)) return 'No se pudo agregar un equipo guardado sin señal';
+    if (esEvidencia(payload)) return 'No se pudo enviar la evidencia de un reclamo guardada sin señal';
+    return 'Una verificación fue rechazada';
+}
+
+/**
+ * Qué hacer con la respuesta del servidor a un envío de la cola:
+ *   { tipo: 'enviado' }              llegó (o ya había llegado antes): se quita de la cola
+ *   { tipo: 'rechazado', detalle }   no se va a aceptar así: queda marcado para revisión
+ *   { tipo: 'esperar', intentos? }   problema del servidor: se reintenta solo más tarde
+ * (401 llega acá solo si no se pudo renovar la sesión: se reintenta al volver a ingresar.)
+ */
+async function clasificarRespuesta(payload, res) {
+    if (res.ok) return { tipo: 'enviado' };
+
+    if (esEvidencia(payload) && [400, 403, 404].includes(res.status) && await evidenciaYaAplicada(payload)) {
+        return { tipo: 'enviado' };   // se cortó la respuesta la vez anterior: nada que reintentar
+    }
+    if (res.status === 413) {
+        // nginx corta los envíos de más de 20 MB: reintentarlo no cambia nada
+        return {
+            tipo: 'rechazado',
+            detalle: 'el envío pesa demasiado (más de 20 MB). Sacá menos fotos o pedí ayuda al administrador.',
+        };
+    }
+    if (res.status === 400 || res.status === 403 || (esEvidencia(payload) && res.status === 404)) {
+        return { tipo: 'rechazado', detalle: await describirErrorServidor(res) };
+    }
+    if (ESTADOS_PASAJEROS.includes(res.status)) return { tipo: 'esperar' };
+
+    if (res.status >= 500) {
+        const intentos = (payload.intentos_fallidos || 0) + 1;
+        if (intentos >= MAX_INTENTOS_ERROR_SERVIDOR) {
+            return {
+                tipo: 'rechazado',
+                detalle: `error del servidor (HTTP ${res.status}) en ${intentos} intentos. Avisá al administrador.`,
+            };
+        }
+        return { tipo: 'esperar', intentos };
+    }
+    // Cualquier otro (404 de una verificación, 405...): no se arregla reintentando
+    return { tipo: 'rechazado', detalle: await describirErrorServidor(res) };
 }
 
 export async function sincronizarPendientes(esManual = false) {
@@ -151,32 +199,48 @@ export async function sincronizarPendientes(esManual = false) {
             datosSincronizados = true;
         }
 
+        let enviados = 0;
+        let rechazados = 0;
+        let enEspera = 0;   // el servidor no pudo atenderlos ahora: se reintentan solos
+
         for (const payload of pendientes) {
             const { endpoint, formData, metodo = 'POST' } = armarFormData(payload);
             const res = await fetchConTimeout(endpoint, { method: metodo, body: formData }, 30000);
-            if (res.ok) {
+            const resultado = await clasificarRespuesta(payload, res);
+
+            if (resultado.tipo === 'enviado') {
                 // 201 = creada; 200 = ya existía (reenvío idempotente por client_uuid)
-                if (esAlta(payload)) avisarEquipoAgregado(await res.json());
+                if (esAlta(payload) && res.ok) avisarEquipoAgregado(await res.json());
                 await eliminarDeOutbox(payload.client_uuid);
-            } else if (esEvidencia(payload) && [400, 403, 404].includes(res.status) && await evidenciaYaAplicada(payload)) {
-                // Ya había llegado (se cortó la respuesta la vez anterior): nada que reintentar
-                await eliminarDeOutbox(payload.client_uuid);
-            } else if (esRechazoDefinitivo(res.status)) {
-                // Queda guardada y marcada para revisión (antes se perdía sin aviso).
-                // Los 5xx, 401, 408 y 429 no entran acá: quedan pendientes y se reintentan solos.
-                const detalle = await describirErrorServidor(res);
-                console.error('[Sync] Rechazada por el servidor:', payload.client_uuid, detalle);
-                await guardarVerificacionOffline({ ...payload, estado_sync: 'error', ultimo_error: detalle });
-                const que = esAlta(payload) ? 'No se pudo agregar un equipo guardado sin señal'
-                    : esEvidencia(payload) ? 'No se pudo enviar la evidencia de un reclamo guardada sin señal'
-                        : 'Una verificación fue rechazada';
-                showToast(`${que}: ${detalle}`, 'error');
+                enviados++;
+            } else if (resultado.tipo === 'rechazado') {
+                // Queda guardada y marcada para revisión (antes se perdía sin aviso)
+                console.error('[Sync] Rechazada por el servidor:', payload.client_uuid, resultado.detalle);
+                await guardarVerificacionOffline({
+                    ...payload, estado_sync: 'error', ultimo_error: resultado.detalle, intentos_fallidos: 0,
+                });
+                showToast(`${queEs(payload)}: ${resultado.detalle}`, 'error');
+                rechazados++;
+            } else {
+                // Un rechazado que se reintentó a mano vuelve a la cola automática
+                if (resultado.intentos !== undefined || payload.estado_sync === 'error') {
+                    await guardarVerificacionOffline({
+                        ...payload, estado_sync: 'pendiente', intentos_fallidos: resultado.intentos ?? 0,
+                    });
+                }
+                enEspera++;
             }
         }
 
-        if (datosSincronizados) {
+        // El resumen dice lo que pasó de verdad (antes decía «completada» aunque
+        // todos los envíos hubieran fallado)
+        if (enviados > 0 && rechazados === 0 && enEspera === 0) {
             showToast(esManual ? 'Sincronización completada.' : 'Datos actualizados en el servidor (Automático).', 'success');
-        } else if (esManual) {
+        } else if (enviados > 0) {
+            showToast(`Se enviaron ${enviados} de ${pendientes.length}. El resto quedó en Pendientes.`, 'warning');
+        } else if (enEspera > 0 && esManual) {
+            showToast('El servidor no está disponible en este momento. Se reintenta solo.', 'warning');
+        } else if (pendientes.length === 0 && esManual) {
             showToast('No hay datos pendientes para enviar.', 'warning');
         }
     } catch (err) {

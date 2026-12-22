@@ -3,12 +3,14 @@ SIGVER - Vistas de Operaciones
 """
 import base64
 import logging
+from datetime import timedelta
 from io import BytesIO
 
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.staticfiles import finders
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
@@ -147,6 +149,18 @@ class ReclamoViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(responsable_asignado_id=personal_id)
             except (ValueError, DjangoValidationError):
                 return qs.none()
+        # La PWA pide ?cerrados_dias=N: todos los reclamos activos y solo los
+        # cerrados o rechazados en los últimos N días. Así la lista (que guarda
+        # en el celular para verla sin señal) no crece sin límite con los años,
+        # y un reclamo activo viejo nunca queda afuera.
+        dias = self.request.query_params.get('cerrados_dias')
+        if dias is not None:
+            try:
+                dias = max(int(dias), 0)
+            except ValueError:
+                raise ValidationError({'cerrados_dias': ['Tiene que ser un número de días.']})
+            desde = timezone.now() - timedelta(days=dias)
+            qs = qs.filter(~Q(estado__in=reclamos.ESTADOS_FINALES) | Q(fecha_cierre__gte=desde))
         return qs
 
     @staticmethod

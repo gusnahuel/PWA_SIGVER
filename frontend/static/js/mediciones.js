@@ -2,9 +2,11 @@
  * SIGVER - Mediciones del formulario de reguladores (paso 4):
  * termografías y ensayos de puesta a tierra (PAT), con alta, edición y borrado.
  */
-import { fetchConToken } from './api.js?v=140';
-import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=140';
-import { abrirModal, cerrarModal, confirmar, limpiarErrores, marcarError, registrarAcciones } from './ui.js?v=140';
+import { fetchConToken } from './api.js?v=141';
+import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=141';
+import {
+    abrirModal, cerrarModal, confirmar, limpiarErrores, marcarError, registrarAcciones, showToast,
+} from './ui.js?v=141';
 
 let termografias = [];
 let indiceEdicionTermografia = -1; // -1 = agregando una nueva
@@ -270,8 +272,9 @@ document.getElementById('pat-foto').addEventListener('change', async (e) => {
     try {
         fotoPatTemporal = await comprimirImagen(file);
     } catch (err) {
-        console.error('Error comprimiendo la foto del ensayo:', err);
-        fotoPatTemporal = file;
+        showToast(err.message, 'error');   // foto que no se puede abrir: no se adjunta
+        e.target.value = '';
+        return;
     }
     mostrarFotoPat(fotoPatTemporal);
     e.target.value = '';   // permite volver a elegir la misma foto
