@@ -5,10 +5,10 @@
  * Si el banco ya tiene unidades, el paso arranca con un resumen y «¿cambió algo?»:
  * casi siempre es solo revisar.
  */
-import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=141';
+import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=142';
 import {
     abrirModal, cerrarModal, confirmar, limpiarErrores, marcarError, registrarAcciones, showToast,
-} from './ui.js?v=141';
+} from './ui.js?v=142';
 
 const FOTOS = ['equipo', 'placa', 'control'];
 const CAMPOS = {

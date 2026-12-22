@@ -2,7 +2,7 @@
  * SIGVER - Service Worker
  * Estrategias de cacheo diferenciadas para PWA offline-first.
  */
-const CACHE_NAME = 'sigver-v141';
+const CACHE_NAME = 'sigver-v142';
 const TILE_CACHE = 'sigver-tiles-v102'; // no cambiar: borraría los mapas offline
 
 // Recursos que se cachean al instalar (app shell): con esto la app arranca
@@ -11,27 +11,27 @@ const APP_SHELL = [
     '/',
     // Con ?v=: nginx sirve /static/ como "immutable", hay que cambiar la URL en cada versión
     // (lo hace scripts/version.sh)
-    '/static/css/tokens.css?v=141',
-    '/static/css/style.css?v=141',
-    '/static/js/app.js?v=141',
-    '/static/js/db.js?v=141',
+    '/static/css/tokens.css?v=142',
+    '/static/css/style.css?v=142',
+    '/static/js/app.js?v=142',
+    '/static/js/db.js?v=142',
     // Módulos que importa app.js: si falta uno, la app no arranca sin conexión
-    '/static/js/estado.js?v=141',
-    '/static/js/util.js?v=141',
-    '/static/js/api.js?v=141',
-    '/static/js/ui.js?v=141',
-    '/static/js/sesion.js?v=141',
-    '/static/js/mapa.js?v=141',
-    '/static/js/busqueda.js?v=141',
-    '/static/js/gps.js?v=141',
-    '/static/js/verificacion-etc.js?v=141',
-    '/static/js/verificacion-regulador.js?v=141',
-    '/static/js/mediciones.js?v=141',
-    '/static/js/elementos.js?v=141',
-    '/static/js/reclamos.js?v=141',
-    '/static/js/alta-equipo.js?v=141',
-    '/static/js/sync.js?v=141',
-    '/static/js/actualizaciones.js?v=141',
+    '/static/js/estado.js?v=142',
+    '/static/js/util.js?v=142',
+    '/static/js/api.js?v=142',
+    '/static/js/ui.js?v=142',
+    '/static/js/sesion.js?v=142',
+    '/static/js/mapa.js?v=142',
+    '/static/js/busqueda.js?v=142',
+    '/static/js/gps.js?v=142',
+    '/static/js/verificacion-etc.js?v=142',
+    '/static/js/verificacion-regulador.js?v=142',
+    '/static/js/mediciones.js?v=142',
+    '/static/js/elementos.js?v=142',
+    '/static/js/reclamos.js?v=142',
+    '/static/js/alta-equipo.js?v=142',
+    '/static/js/sync.js?v=142',
+    '/static/js/actualizaciones.js?v=142',
     '/manifest.json',
     '/static/icons/icon.svg?v=4',
     // Librerías propias (antes venían de CDNs y no estaban garantizadas offline)
@@ -131,7 +131,11 @@ self.addEventListener('fetch', (event) => {
                 // y se servían como si fueran datos válidos al quedar offline)
                 if (response.ok) {
                     const clone = response.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                    // waitUntil: el navegador no da por terminado el pedido hasta que
+                    // la copia quede guardada. Sin esto, un cierre de sesión que borra
+                    // el caché justo en ese momento podía dejar los datos de este
+                    // usuario para el siguiente en el mismo celular.
+                    event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)));
                 }
                 return response;
             }).catch(() => {

@@ -210,6 +210,27 @@ class SeguridadLoginTests(TestCase):
                                REMOTE_ADDR='172.18.0.5', HTTP_X_FORWARDED_FOR='9.9.9.9, 200.1.1.1')
         self.assertEqual(res.status_code, 429)
 
+    def test_con_ngrok_bloquea_por_la_ip_del_usuario(self):
+        """Modo ngrok: ngrok agrega la IP del usuario y nginx la del túnel (2 proxies)."""
+        from django.conf import settings
+        from django.test import override_settings
+        rest = {**settings.REST_FRAMEWORK, 'NUM_PROXIES': 2}
+        tunel = '172.18.0.1'
+        with override_settings(PROXIES_DELANTE=2, REST_FRAMEWORK=rest):
+            for _ in range(5):
+                self.client.post(self.url, {'username': 'tec', 'password': 'mala'}, content_type='application/json',
+                                 REMOTE_ADDR='172.18.0.5', HTTP_X_FORWARDED_FOR=f'1.1.1.1, {tunel}')
+            # El atacante sigue bloqueado aunque invente otra IP al principio
+            res = self.client.post(self.url, {'username': 'tec', 'password': 'Clave-segura-1'},
+                                   content_type='application/json', REMOTE_ADDR='172.18.0.5',
+                                   HTTP_X_FORWARDED_FOR=f'8.8.8.8, 1.1.1.1, {tunel}')
+            self.assertEqual(res.status_code, 429)
+            # El técnico legítimo, desde otro celular, entra aunque venga por el mismo túnel
+            res = self.client.post(self.url, {'username': 'tec', 'password': 'Clave-segura-1'},
+                                   content_type='application/json', REMOTE_ADDR='172.18.0.5',
+                                   HTTP_X_FORWARDED_FOR=f'2.2.2.2, {tunel}')
+            self.assertEqual(res.status_code, 200)
+
     def test_limite_de_pedidos_por_ip(self):
         # Probando muchos usuarios distintos desde la misma IP
         codigos = [self._login('mala', username=f'u{i}').status_code for i in range(11)]

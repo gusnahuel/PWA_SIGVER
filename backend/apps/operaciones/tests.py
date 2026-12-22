@@ -588,7 +588,7 @@ class ReclamoReglasTests(BaseSigverTest):
     def test_supervisor_crea_en_su_zona(self):
         c = self.cliente(self.supervisor)
         res = c.post(self.url, {'descripcion': 'Poste inclinado', 'responsable_asignado': str(self.personal_tecnico.id),
-                                'estado': 'CERRADO'}, format='json')
+                                'equipo_etc': str(self.equipo.id), 'estado': 'CERRADO'}, format='json')
         self.assertEqual(res.status_code, 201, res.data)
         nuevo = Reclamo.objects.get(pk=res.data['id'])
         self.assertEqual((nuevo.estado, nuevo.origen_reclamo, nuevo.agencia_responsable),
@@ -1411,3 +1411,154 @@ class FotosProtegidasTests(BaseSigverTest):
         self.assertEqual(self.client.get('/media/verificaciones_etc/no-existe.jpg').status_code, 404)
         self.assertEqual(self.client.get('/media/../config/settings/base.py').status_code, 404)
         self.assertEqual(self.client.get('/media/%2e%2e/manage.py').status_code, 404)
+
+
+class RevisionExternaTests(BaseSigverTest):
+    """Observaciones de la revisión externa: coherencia de datos y permisos de la API."""
+    url_reg = '/api/operaciones/verificaciones/'
+    url_etc = '/api/operaciones/verificaciones-etc/'
+    url_rec = '/api/operaciones/reclamos/'
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.otro_sitio = Sitio.objects.create(
+            id_sitio='SIT-TST-2', alimentador=cls.sitio.alimentador, agencia=cls.otra_agencia,
+            ubicacion_base=Point(-56.3, -27.2),
+        )
+        # Personal del departamento: sin agencia, atiende cualquiera
+        cls.personal_depto = Personal.objects.create(id_personal='PER-DEP', nombre_completo='Jefe Depto')
+
+    def datos_etc(self, **extra):
+        datos = {
+            'id_verificacion': f'VERIF-ETC-{uuid.uuid4().hex[:8]}', 'client_uuid': str(uuid.uuid4()),
+            'equipo_etc': str(self.equipo.id), 'fecha_verificacion': timezone.now().isoformat(),
+            'tiene_inconveniente': 'false', 'observaciones': '', 'requiere_reclamo': 'false', 'prioridad': '',
+        }
+        datos.update(extra)
+        return datos
+
+    # #3: sitio y regulador tienen que coincidir
+    def test_regulador_de_otro_sitio_se_rechaza(self):
+        datos = self.datos_regulador(sitio=str(self.otro_sitio.pk))
+        res = self.cliente(self.tecnico).post(self.url_reg, datos, format='multipart')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('componente', res.data)
+        self.assertFalse(Verificacion.objects.filter(client_uuid=datos['client_uuid']).exists())
+
+    def test_sitio_y_regulador_que_coinciden_se_aceptan(self):
+        datos = self.datos_regulador(sitio=str(self.sitio.pk))
+        res = self.cliente(self.tecnico).post(self.url_reg, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+
+    # #5: decimales de más se redondean; valores imposibles se rechazan
+    def test_decimales_de_mas_se_redondean(self):
+        termos = [{'id_medicion': 'TERM-DEC', 'punto': 'P-TST', 'fecha_hora': timezone.now().isoformat(),
+                   'temperatura_punto_c': 45.255, 'temperatura_ambiente_c': 30.004, 'corriente_a': 120.125}]
+        ensayos = [{'id_ensayo': 'PAT-DEC', 'fecha_ensayo': timezone.now().isoformat(), 'resultado': 'CONFORME',
+                    'temperatura_ambiente_c': 25.555,
+                    'lecturas': [{'id_lectura': 'LECT-DEC', 'tipo_lectura': 'MEDICION',
+                                  'distancia_m': 20, 'valor_ohm': 105.555}]}]
+        datos = self.datos_regulador(mediciones_termografia=json.dumps(termos), ensayos_pat=json.dumps(ensayos))
+        res = self.cliente(self.tecnico).post(self.url_reg, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        medicion = MedicionTermografia.objects.get(id_medicion='TERM-DEC')
+        self.assertEqual(str(medicion.temperatura_punto_c), '45.26')
+        self.assertEqual(str(medicion.corriente_a), '120.13')
+        self.assertEqual(str(LecturaPAT.objects.get(id_lectura='LECT-DEC').valor_ohm), '105.56')
+        self.assertEqual(str(EnsayoPAT.objects.get(id_ensayo='PAT-DEC').temperatura_ambiente_c), '25.56')
+
+    def test_valores_negativos_se_rechazan(self):
+        lectura = {'id_lectura': 'LECT-NEG', 'tipo_lectura': 'MEDICION', 'distancia_m': -5, 'valor_ohm': 4}
+        ensayos = [{'id_ensayo': 'PAT-NEG', 'fecha_ensayo': timezone.now().isoformat(), 'resultado': 'CONFORME',
+                    'lecturas': [lectura]}]
+        c = self.cliente(self.tecnico)
+        res = c.post(self.url_reg, self.datos_regulador(ensayos_pat=json.dumps(ensayos)), format='multipart')
+        self.assertEqual(res.status_code, 400)
+        lectura.update(distancia_m=5, valor_ohm=-1)
+        res = c.post(self.url_reg, self.datos_regulador(ensayos_pat=json.dumps(ensayos)), format='multipart')
+        self.assertEqual(res.status_code, 400)
+
+    # #7: el supervisor solo carga a nombre de personal de su alcance
+    def test_supervisor_no_carga_a_nombre_de_otra_zona(self):
+        supervisor = self.supervisor
+        Personal.objects.create(id_personal='PER-SUP', nombre_completo='Sup', agencia=self.agencia,
+                                usuario=supervisor)
+        c = self.cliente(supervisor)
+        res = c.post(self.url_etc, self.datos_etc(responsable=str(self.personal_otro.id)), format='multipart')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('responsable', res.data)
+        res = c.post(self.url_etc, self.datos_etc(responsable=str(self.personal_tecnico.id)), format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(VerificacionETC.objects.get(pk=res.data['id']).responsable, self.personal_tecnico)
+
+    def test_supervisor_no_elige_personal_dado_de_baja(self):
+        Personal.objects.create(id_personal='PER-SUP2', nombre_completo='Sup', agencia=self.agencia,
+                                usuario=self.supervisor)
+        baja = Personal.objects.create(id_personal='PER-BAJA', nombre_completo='De baja', agencia=self.agencia,
+                                       activo=False)
+        res = self.cliente(self.supervisor).post(self.url_etc, self.datos_etc(responsable=str(baja.id)),
+                                                 format='multipart')
+        self.assertEqual(res.status_code, 400)
+
+    def test_reclamo_por_api_exige_equipo(self):
+        c = self.cliente(self.supervisor)
+        res = c.post(self.url_rec, {'descripcion': 'Sin equipo'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('equipo_etc', res.data)
+        res = c.post(self.url_rec, {'descripcion': 'Los dos', 'equipo_etc': str(self.equipo.id),
+                                    'componente': str(self.componente.id)}, format='json')
+        self.assertEqual(res.status_code, 400)
+
+    def test_supervisor_no_carga_campos_de_admin_eam(self):
+        res = self.cliente(self.supervisor).post(self.url_rec, {
+            'descripcion': 'x', 'equipo_etc': str(self.equipo.id), 'agencia_responsable': str(self.agencia.id),
+            'origen_reclamo': 'VERIFICACION', 'id_reclamo': 'REC-ETC-FALSO', 'observaciones_cierre': 'listo',
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        nuevo = Reclamo.objects.get(pk=res.data['id'])
+        self.assertEqual(nuevo.origen_reclamo, 'MANUAL')
+        self.assertTrue(nuevo.id_reclamo.startswith('REC-MAN-'))
+        self.assertFalse(nuevo.observaciones_cierre)
+
+    def test_admin_eam_si_carga_el_origen(self):
+        eam = Usuario.objects.create_user('eam_rev', password='x', rol='admin_eam')
+        res = self.cliente(eam).post(self.url_rec, {
+            'descripcion': 'x', 'equipo_etc': str(self.equipo.id), 'origen_reclamo': 'EXTERNO',
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(Reclamo.objects.get(pk=res.data['id']).origen_reclamo, 'EXTERNO')
+
+    # #8: un reenvío de algo que ya llegó no vuelve como rechazado
+    def test_reenvio_fuera_del_alcance_devuelve_200(self):
+        datos = self.datos_etc()
+        self.assertEqual(self.cliente(self.tecnico).post(self.url_etc, datos, format='multipart').status_code, 201)
+        # El supervisor deja de tener esa agencia: el registro queda fuera de su alcance
+        otro = Usuario.objects.create_user('super_rev', password='x', rol='supervisor_zona')
+        otro.agencias_asignadas.add(self.otra_agencia)
+        res = self.cliente(otro).post(self.url_etc, datos, format='multipart')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(set(res.data), {'id', 'client_uuid'})   # sin datos de otra zona
+        self.assertEqual(VerificacionETC.objects.filter(client_uuid=datos['client_uuid']).count(), 1)
+
+    # #9: el personal del departamento (sin agencia) se puede asignar
+    def test_supervisor_crea_reclamo_para_personal_sin_agencia(self):
+        res = self.cliente(self.supervisor).post(self.url_rec, {
+            'descripcion': 'x', 'equipo_etc': str(self.equipo.id), 'agencia_responsable': str(self.agencia.id),
+            'responsable_asignado': str(self.personal_depto.id),
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(Reclamo.objects.get(pk=res.data['id']).responsable_asignado, self.personal_depto)
+
+    def test_supervisor_asigna_personal_sin_agencia(self):
+        reclamo = Reclamo.objects.create(id_reclamo='REC-DEP', descripcion='x', agencia_responsable=self.agencia,
+                                         equipo_etc=self.equipo)
+        res = self.cliente(self.supervisor).patch(f'{self.url_rec}{reclamo.id}/', {
+            'responsable_asignado': str(self.personal_depto.id)}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        reclamo.refresh_from_db()
+        self.assertEqual((reclamo.responsable_asignado, reclamo.estado), (self.personal_depto, 'ASIGNADO'))
+        # Personal de otra agencia sigue sin poder asignarse
+        res = self.cliente(self.supervisor).patch(f'{self.url_rec}{reclamo.id}/', {
+            'responsable_asignado': str(self.personal_otro.id)}, format='json')
+        self.assertEqual(res.status_code, 400)

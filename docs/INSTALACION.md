@@ -241,6 +241,11 @@ igual que `BACKUP_REMOTO`), y las fotos van a la subcarpeta `fotos/`, sin vencim
 cada día se suben solo las nuevas.
 Si la subida falla, se reintenta cada hora hasta que funcione.
 
+Las copias tienen datos personales y contraseñas cifradas. Si el destino no cifra por
+sí mismo, conviene un remoto `crypt` de rclone sobre él (ver README, «Cifrar las copias»):
+mientras el remoto no sea de ese tipo, el estado queda en `AVISO`. Si el destino ya está
+protegido (disco cifrado, acceso restringido), `BACKUP_SIN_CIFRAR=1` en el crontab lo acepta.
+
 ### 4.3 Alerta si la copia falla
 
 Cada corrida deja su resultado en `backups/ESTADO.txt`:
@@ -248,7 +253,7 @@ Cada corrida deja su resultado en `backups/ESTADO.txt`:
 | Estado | Qué significa |
 |---|---|
 | `OK` | Se hizo la copia y, si hay destino externo, se subió. |
-| `AVISO` | Se hizo la copia, pero no se pudo subir al destino externo. |
+| `AVISO` | Se hizo la copia, pero no se pudo subir al destino externo, o se subió sin cifrar. |
 | `FALLO` | La copia no se completó. |
 
 ```bash

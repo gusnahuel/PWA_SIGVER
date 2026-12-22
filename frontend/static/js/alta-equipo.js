@@ -6,17 +6,17 @@
  * el número del ETC. El resto se completa en Administración. Sin señal se
  * guarda en la misma cola que las verificaciones y se envía al volver la red.
  */
-import { guardarVerificacionOffline } from './db.js?v=141';
-import { seguirUbicacion } from './gps.js?v=141';
-import { estado } from './estado.js?v=141';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=141';
-import { calcularDistanciaMetros, generarUUID } from './util.js?v=141';
+import { guardarVerificacionOffline } from './db.js?v=142';
+import { seguirUbicacion } from './gps.js?v=142';
+import { estado } from './estado.js?v=142';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=142';
+import { calcularDistanciaMetros, generarUUID } from './util.js?v=142';
 import {
     abrirPanel, cerrarMenu, cerrarPanel, cerrarPopupsMapa, esEscritorio, marcarPanelGuardado, protegerPanel, registrarAcciones,
     repintarSegmentados, showToast,
-} from './ui.js?v=141';
-import { esGestor } from './sesion.js?v=141';
-import { actualizarContadorPendientes, obtenerPendientesPropios } from './sync.js?v=141';
+} from './ui.js?v=142';
+import { esGestor } from './sesion.js?v=142';
+import { actualizarContadorPendientes, obtenerPendientesPropios } from './sync.js?v=142';
 
 const PRECISION_MAXIMA_M = 30;   // con más error, el punto en el mapa no sirve para encontrar el equipo
 

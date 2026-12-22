@@ -2,13 +2,14 @@
  * SIGVER - Trabajo sin conexión: cola de verificaciones, altas de equipos y evidencias de reclamos (IndexedDB), contadores
  * de pendientes, estado de la conexión y sincronización automática.
  */
-import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=141';
-import { fetchConTimeout, describirErrorServidor } from './api.js?v=141';
-import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=141';
-import { estado } from './estado.js?v=141';
-import { agregarElementos, agregarEnsayosPat } from './util.js?v=141';
-import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=141';   // import circular: solo al enviar
-import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=141';   // import circular: solo al enviar
+import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=142';
+import { fetchConTimeout, describirErrorServidor } from './api.js?v=142';
+import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=142';
+import { estado } from './estado.js?v=142';
+import { agregarElementos, agregarEnsayosPat } from './util.js?v=142';
+import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=142';   // import circular: solo al enviar
+import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=142';   // import circular: solo al enviar
+import { haySesion } from './sesion.js?v=142';   // import circular: solo se usa al sincronizar
 
 let isSyncing = false;
 let cantidadPendientes = 0;
@@ -30,8 +31,10 @@ function leerReclamosResueltosOffline() {
 // el responsable según quién está autenticado y quedarían a nombre de otro.
 // ==========================================
 function esPendientePropio(p) {
+    const usuario = estado.usuario?.id;
+    if (!usuario) return false;   // sin sesión no hay pendientes «propios»
     // Las guardadas por versiones anteriores no tienen dueño: se envían como antes
-    return !p.propietario || p.propietario === estado.usuario?.id;
+    return !p.propietario || p.propietario === usuario;
 }
 
 export async function obtenerPendientesPropios() {
@@ -167,6 +170,10 @@ async function clasificarRespuesta(payload, res) {
 
 export async function sincronizarPendientes(esManual = false) {
     if (isSyncing) return;
+    // Sin sesión no se envía nada: cada envío respondería 401, eso cierra la
+    // sesión y recarga la página, y la recarga volvía a sincronizar (la pantalla
+    // de ingreso se recargaba sola cada 2 segundos). Se envía al ingresar.
+    if (!haySesion()) return;
 
     if (!navigator.onLine) {
         if (esManual) showToast('No hay conexión a internet.', 'error');

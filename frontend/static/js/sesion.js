@@ -1,11 +1,11 @@
 /**
  * SIGVER - Sesión: login, datos del usuario en el menú y cierre de sesión.
  */
-import { estado } from './estado.js?v=141';
-import { iniciales } from './util.js?v=141';
-import { abrirModal, cerrarMenu, cerrarModal, registrarAcciones, showToast } from './ui.js?v=141';
-import { fetchConToken } from './api.js?v=141';   // import circular: solo se usa al enviar el formulario
-import { obtenerPendientesPropios } from './sync.js?v=141';
+import { estado } from './estado.js?v=142';
+import { iniciales } from './util.js?v=142';
+import { abrirModal, cerrarMenu, cerrarModal, registrarAcciones, showToast } from './ui.js?v=142';
+import { fetchConToken } from './api.js?v=142';   // import circular: solo se usa al enviar el formulario
+import { obtenerPendientesPropios } from './sync.js?v=142';
 
 const ROLES_GESTION = ['supervisor_zona', 'admin_eam'];
 const NOMBRE_ROL = {
@@ -178,6 +178,15 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
         const data = await res.json();
         localStorage.setItem('sigver_token', data.access);
         localStorage.setItem('sigver_refresh_token', data.refresh);
+
+        // Caché de la API limpio para el que entra: el cierre de sesión ya lo borra,
+        // pero una respuesta que el service worker terminaba de guardar justo en ese
+        // momento podía quedar y mostrarse sin señal al usuario siguiente.
+        try {
+            await borrarDatosApiDelCache();
+        } catch (err) {
+            console.warn('No se pudo limpiar el caché de la API:', err);
+        }
 
         // 2. Pedir los datos del usuario
         const resUser = await pedir('/api/usuarios/me/', {

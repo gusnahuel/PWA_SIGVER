@@ -19,6 +19,10 @@
 #                 (allá se guardan DIAS_EN_DRIVE días, 90) y las fotos nuevas a
 #                 SIGVER-copias/fotos (todas, sin vencimiento). Si no hay internet, se reintenta
 #                 en la próxima hora. Sin rclone configurado, este paso no hace nada.
+# Cifrado:        las copias tienen datos personales y contraseñas cifradas. Si el remoto
+#                 no es de tipo "crypt" de rclone (ver README), igual se suben, pero el
+#                 estado queda en AVISO hasta cifrarlas. BACKUP_SIN_CIFRAR=1 lo acepta a
+#                 propósito (p. ej. un servidor interno de ANDE que ya cifra el disco).
 # Estado:         cada corrida deja el resultado en backups/ESTADO.txt (OK, AVISO o FALLO).
 #                 scripts/backup.sh --estado lo muestra y sale con error si la última
 #                 copia falló o tiene más de 26 horas: sirve para conectarlo a una alerta.
@@ -66,6 +70,10 @@ subir_a_drive() {
         rclone delete "$REMOTO" --include '/sigver_*' --min-age "${DIAS_EN_DRIVE}d" 2>/dev/null || true
         echo "  Google Drive:  subida ($REMOTO, se guardan $DIAS_EN_DRIVE días)"
         SUBIDA=ok
+        if ! remoto_cifrado; then
+            echo "  AVISO: $REMOTO no cifra las copias (tienen datos personales). Ver README: «Cifrar las copias»"
+            SUBIDA=sin_cifrar
+        fi
     else
         echo "  AVISO: no se pudo subir a Google Drive (¿sin internet?); se reintenta en la próxima hora"
         SUBIDA=fallo
@@ -74,10 +82,18 @@ subir_a_drive() {
 
 contar_fotos() { find "$ESPEJO" -type f 2>/dev/null | wc -l; }
 
+# true si el remoto cifra lo que se sube (tipo "crypt" de rclone) o se aceptó sin cifrar
+remoto_cifrado() {
+    [[ "${BACKUP_SIN_CIFRAR:-0}" == 1 ]] && return 0
+    rclone config show "${REMOTO%%:*}" 2>/dev/null | grep -qE '^type[[:space:]]*=[[:space:]]*crypt$'
+}
+
 # Deja el resultado en ESTADO.txt; $1 = nombre de la última copia local
 anotar_estado() {
     if [[ "$SUBIDA" == fallo ]]; then
         echo "AVISO $(date '+%F %T'): copia local OK ($1), pero no se pudo subir al destino externo ($REMOTO)" > "$ESTADO"
+    elif [[ "$SUBIDA" == sin_cifrar ]]; then
+        echo "AVISO $(date '+%F %T'): copia OK ($1), pero se subió SIN CIFRAR a $REMOTO (ver README: «Cifrar las copias»)" > "$ESTADO"
     else
         echo "OK $(date '+%F %T'): $1 + fotos/ ($(contar_fotos) fotos)" > "$ESTADO"
     fi

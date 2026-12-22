@@ -158,6 +158,40 @@ Los respaldos tienen datos personales del personal (nombres, usuarios, contrase�
 cifradas): en la instalación de ANDE, usar el destino que defina el área de informática
 (`BACKUP_REMOTO=<remoto>:<carpeta>`) y no una cuenta personal.
 
+**Cifrar las copias.** Drive guarda lo que se sube tal cual: quien acceda a la cuenta
+ve la base completa. Con un remoto `crypt` de rclone, los archivos (y sus nombres) se
+cifran en esta PC antes de subir. Mientras el remoto no cifre, `backup.sh` sube igual
+pero deja el estado en `AVISO` (y `--estado` sale con error), así no queda olvidado.
+Configuración, una sola vez, sobre el remoto `sigver-drive` de arriba:
+
+```bash
+rclone config    # n (nuevo) → nombre: sigver-cifrado → tipo: crypt
+                 # remote: sigver-drive:SIGVER-copias-cifradas
+                 # filename_encryption: standard · directory_name_encryption: true
+                 # password: g (generar) y anotarla; password2: g y anotarla también
+```
+
+**Las dos claves son la única forma de leer las copias:** guardarlas fuera de esta PC
+(gestor de contraseñas o sobre cerrado). Sin ellas, las copias de Drive no sirven.
+
+Después, en el crontab, agregar el destino cifrado antes del comando:
+
+```
+0 * * * * BACKUP_REMOTO=sigver-cifrado:copias /ruta/a/sigver/scripts/backup.sh --si-falta >> /ruta/a/sigver/backups/backup.log 2>&1
+```
+
+Comprobar que se puede leer una copia (rclone descifra al bajar) y recién entonces
+borrar la carpeta vieja sin cifrar:
+
+```bash
+BACKUP_REMOTO=sigver-cifrado:copias scripts/backup.sh   # debe terminar sin el AVISO de cifrado
+rclone ls sigver-cifrado:copias                          # nombres legibles: rclone descifra
+rclone purge sigver-drive:SIGVER-copias                  # borra las copias viejas sin cifrar
+```
+
+Si el destino ya está protegido de otra forma (por ejemplo, un servidor interno de ANDE
+con el disco cifrado), `BACKUP_SIN_CIFRAR=1` en la misma línea del crontab quita el aviso.
+
 **¿Salió bien la última copia?** `scripts/backup.sh --estado` muestra el resultado
 guardado en `backups/ESTADO.txt` (OK, AVISO si no se pudo subir a Drive, o FALLO).
 Termina con error si la copia falló o si no hubo ninguna en 26 horas, así que una

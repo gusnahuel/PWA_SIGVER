@@ -54,15 +54,27 @@ class SincronizacionIdempotenteMixin:
         return filtrar_verificaciones_por_rol(self.request.user, super().get_queryset())
 
     def _ya_recibida(self, client_uuid):
+        """
+        Respuesta para un reenvío de algo que ya llegó, o None si es nuevo.
+        Se busca en toda la tabla y no solo en el alcance del usuario: si el
+        registro quedó fuera (p. ej. le cambiaron las agencias al supervisor),
+        antes el reenvío terminaba en 400 y la PWA lo marcaba como rechazado.
+        Fuera del alcance se devuelve solo el id: el client_uuid lo generó el
+        propio celular al azar, así que no revela datos de nadie.
+        """
         if not client_uuid:
             return None
         try:
-            existente = self.get_queryset().filter(client_uuid=client_uuid).first()
+            existente = self.queryset.model.objects.filter(client_uuid=client_uuid).first()
         except (ValueError, DjangoValidationError):
             return None
         if existente is None:
             return None
-        return Response(self.get_serializer(existente).data, status=status.HTTP_200_OK)
+        if self.get_queryset().filter(pk=existente.pk).exists():
+            datos = self.get_serializer(existente).data
+        else:
+            datos = {'id': str(existente.pk), 'client_uuid': str(existente.client_uuid)}
+        return Response(datos, status=status.HTTP_200_OK)
 
     def create(self, request, *args, **kwargs):
         client_uuid = request.data.get('client_uuid')

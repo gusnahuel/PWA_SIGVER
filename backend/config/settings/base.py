@@ -165,8 +165,9 @@ REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': [
         'rest_framework.renderers.JSONRenderer',
     ],
-    # nginx está delante: la IP real del cliente es la última de X-Forwarded-For
-    'NUM_PROXIES': 1,
+    # Proxies delante de Django: la IP real del cliente es la que agregó el
+    # primero de ellos en X-Forwarded-For (ver PROXIES_DELANTE más abajo)
+    'NUM_PROXIES': config('DJANGO_PROXIES_DELANTE', default=1, cast=int),
     # Límite de pedidos por IP en el login (además del bloqueo por usuario en
     # apps/usuarios/seguridad.py)
     'DEFAULT_THROTTLE_RATES': {
@@ -388,3 +389,14 @@ JAZZMIN_UI_TWEAKS = {
         "success": "btn-primary",   # Guardar / Añadir con el azul institucional
     }
 }
+
+# ==========================================
+# IP REAL DEL CLIENTE
+# ==========================================
+# Cuántos proxies agregan su IP a X-Forwarded-For antes de llegar a Django.
+# - 1: solo nginx (instalación normal).
+# - 2: ngrok + nginx (docker-compose.ngrok.yml). Con 1, todos los usuarios
+#   parecían venir de la IP del túnel: el bloqueo por usuario + IP y el límite
+#   de intentos del login pasaban a ser globales.
+# Lo usan el bloqueo de apps/usuarios/seguridad.py y los límites de DRF.
+PROXIES_DELANTE = REST_FRAMEWORK['NUM_PROXIES']

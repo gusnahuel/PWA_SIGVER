@@ -108,6 +108,11 @@ CAMPOS_DEL_SISTEMA = frozenset({
     'fecha_validacion', 'validado_por', 'motivo_rechazo',
     'ubicacion_evidencia', 'precision_evidencia_m', 'distancia_evidencia_m',
 })
+# Lo que cualquier supervisor carga al crear un reclamo a mano (admin y API)
+CAMPOS_ALTA_MANUAL = frozenset({
+    'descripcion', 'prioridad', 'equipo_etc', 'componente', 'agencia_responsable', 'responsable_asignado',
+    'tipo_reclamo', 'requiere_intervencion',
+})
 CAMPOS_POR_ROL = {'tecnico': CAMPOS_TECNICO, 'supervisor': CAMPOS_SUPERVISOR, 'admin_eam': CAMPOS_ADMIN_EAM}
 
 
@@ -278,8 +283,9 @@ def _validar_asignacion(reclamo, usuario, rol, plan, estado, ahora):
                 raise ReglaReclamo('Elegí la agencia responsable.', campo='agencia_responsable')
             if mias is not None and agencia.id not in mias:
                 raise ReglaReclamo(f'No tenés asignada la agencia {agencia}.', campo='agencia_responsable')
+        # El personal del departamento (sin agencia) atiende cualquier agencia
         if (mias is not None and responsable is not None and 'responsable_asignado' in valores
-                and responsable.agencia_id not in mias):
+                and responsable.agencia_id is not None and responsable.agencia_id not in mias):
             raise ReglaReclamo(f'{responsable.nombre_completo} no pertenece a tus agencias.',
                                campo='responsable_asignado')
 
@@ -427,8 +433,14 @@ def preparar_nuevo(usuario, datos):
     if rol not in SUPERVISION:
         raise ReglaReclamo('Solo supervisores o administradores pueden crear reclamos.', permiso=True)
 
-    datos = {c: v for c, v in datos.items() if c in CAMPOS_ADMIN_EAM or c == 'id_reclamo'}
+    # Lo mismo que pide el admin al cargar un reclamo a mano. El origen, la
+    # verificación, las fotos y el cierre solo los completa admin EAM (antes la
+    # API se los dejaba cargar también al supervisor).
+    permitidos = CAMPOS_ADMIN_EAM if rol == 'admin_eam' else CAMPOS_ALTA_MANUAL
+    datos = {c: v for c, v in datos.items() if c in permitidos}
     datos.pop('estado', None)
+    if bool(datos.get('equipo_etc')) == bool(datos.get('componente')):
+        raise ReglaReclamo('Elegí el equipo: un ETC o un componente de regulador (uno solo).', campo='equipo_etc')
     agencia = datos.get('agencia_responsable')
     responsable = datos.get('responsable_asignado')
 
@@ -441,7 +453,7 @@ def preparar_nuevo(usuario, datos):
     if mias is not None:
         if agencia is not None and agencia.id not in mias:
             raise ReglaReclamo(f'No tenés asignada la agencia {agencia}.', campo='agencia_responsable')
-        if responsable is not None and responsable.agencia_id not in mias:
+        if responsable is not None and responsable.agencia_id is not None and responsable.agencia_id not in mias:
             raise ReglaReclamo(f'{responsable.nombre_completo} no pertenece a tus agencias.',
                                campo='responsable_asignado')
 

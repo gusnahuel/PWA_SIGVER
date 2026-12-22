@@ -9,6 +9,7 @@ la misma IP, ese usuario queda bloqueado en esa IP durante BLOQUEO_SEGUNDOS.
 Se cuenta por usuario + IP (y no solo por usuario) para que alguien de afuera
 no pueda dejar bloqueado a un técnico legítimo con solo equivocarse a propósito.
 """
+from django.conf import settings
 from django.contrib.auth.backends import ModelBackend
 from django.core.cache import cache
 
@@ -20,14 +21,16 @@ MENSAJE_BLOQUEO = (
 
 
 def ip_cliente(request):
-    """IP real del cliente detrás de nginx.
+    """IP real del cliente detrás de los proxies (nginx, y ngrok en modo pruebas).
 
-    nginx agrega la IP que ve al final de X-Forwarded-For; se toma la última
-    porque las anteriores las puede inventar el propio cliente.
+    Cada proxy agrega al final de X-Forwarded-For la IP que ve. Con N proxies
+    delante (settings.PROXIES_DELANTE), la del cliente es la N-ésima desde el
+    final: las anteriores las puede inventar el propio cliente.
     """
-    xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
+    xff = [ip.strip() for ip in request.META.get('HTTP_X_FORWARDED_FOR', '').split(',') if ip.strip()]
     if xff:
-        return xff.split(',')[-1].strip()
+        proxies = max(1, getattr(settings, 'PROXIES_DELANTE', 1))
+        return xff[-min(proxies, len(xff))]
     return request.META.get('REMOTE_ADDR', '')
 
 

@@ -20,3 +20,7 @@ services:
       # Sin HSTS: si no, el navegador de esta PC quedaría un año obligado a
       # usar HTTPS en localhost (ngrok ya fuerza HTTPS en su dirección)
       DJANGO_HSTS_SECONDS: "0"
+      # ngrok y nginx agregan su IP a X-Forwarded-For: la del usuario es la
+      # que puso ngrok. Con 1, todos parecían venir del túnel y cualquiera podía
+      # bloquear el ingreso de otro usuario equivocándose a propósito.
+      DJANGO_PROXIES_DELANTE: "2"

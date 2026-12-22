@@ -349,9 +349,7 @@ class ReclamoAdminForm(forms.ModelForm):
         datos = super().clean()
         try:
             if self.es_nuevo:
-                if bool(datos.get('equipo_etc')) == bool(datos.get('componente')):
-                    raise reclamos.ReglaReclamo('Elegí el equipo: un ETC o un componente de regulador (uno solo).',
-                                                campo='equipo_etc')
+                # preparar_nuevo valida lo mismo que la API (equipo, agencias, personal)
                 self.datos_nuevos = reclamos.preparar_nuevo(
                     self.usuario, {c: datos.get(c) for c in self.CAMPOS_ALTA})
             else:

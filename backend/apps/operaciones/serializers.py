@@ -3,14 +3,16 @@ SIGVER - Serializers de Operaciones
 """
 import json
 from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeometryField
 
 from apps.inventario.models import ElementoEquipo, EquipoETC, Personal, Sitio
+from apps.usuarios.permisos import filtrar_personal_por_rol
 from . import estado_red, geo, reclamos
 from .models import (
     EnsayoPAT, HistorialReclamo, LecturaPAT, MedicionTermografia, PuntoInspeccionTermografia,
@@ -61,8 +63,18 @@ class ResponsableDesdeUsuarioMixin:
         personal = getattr(user, 'personal', None) if user else None
 
         puede_elegir = bool(user and user.is_authenticated and user.es_supervisor)
-        if personal is not None and not (puede_elegir and attrs.get('responsable')):
+        elegido = attrs.get('responsable')
+        if personal is not None and not (puede_elegir and elegido):
             attrs['responsable'] = personal
+        elif elegido is not None and elegido != personal:
+            # Solo personal activo de su alcance (el mismo que ve en el admin):
+            # un supervisor no carga verificaciones a nombre de otra zona.
+            if not elegido.activo:
+                raise serializers.ValidationError({
+                    'responsable': f'{elegido.nombre_completo} está dado de baja.'})
+            if not filtrar_personal_por_rol(user, Personal.objects.filter(pk=elegido.pk)).exists():
+                raise serializers.ValidationError({
+                    'responsable': f'{elegido.nombre_completo} no pertenece a tus agencias.'})
 
         if not attrs.get('responsable'):
             raise serializers.ValidationError({
@@ -166,7 +178,29 @@ class VerificacionETCSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin,
         return verificacion
 
 
-class MedicionTermografiaSerializer(serializers.ModelSerializer):
+class DecimalRedondeado(serializers.DecimalField):
+    """
+    Decimal que redondea los decimales de más en lugar de rechazarlos.
+    Una lectura de 105,555 Ω o 45,25 °C con un decimal de más no debe hacer
+    rechazar la verificación entera, que ya está guardada en el celular y no
+    se puede corregir desde la app. Los valores fuera de rango sí se rechazan.
+    """
+
+    def validate_precision(self, value):
+        if self.decimal_places is not None:
+            value = value.quantize(Decimal(1).scaleb(-self.decimal_places), rounding=ROUND_HALF_UP)
+        return super().validate_precision(value)
+
+
+class MedicionesSerializer(serializers.ModelSerializer):
+    """Base de las mediciones de campo: decimales redondeados (ver DecimalRedondeado)."""
+    serializer_field_mapping = {
+        **serializers.ModelSerializer.serializer_field_mapping,
+        models.DecimalField: DecimalRedondeado,
+    }
+
+
+class MedicionTermografiaSerializer(MedicionesSerializer):
     # El frontend envía el código del punto ("P-001") en lugar del ID numérico
     punto = serializers.SlugRelatedField(
         slug_field='id_punto',
@@ -180,6 +214,7 @@ class MedicionTermografiaSerializer(serializers.ModelSerializer):
                   'delta_temperatura_c', 'nivel_termografico', 'observaciones')
         # Los calcula el servidor con las temperaturas (MedicionTermografia.save)
         read_only_fields = ('delta_temperatura_c', 'nivel_termografico')
+        extra_kwargs = {'corriente_a': {'min_value': 0}}
 
 
 class PuntoInspeccionTermografiaSerializer(serializers.ModelSerializer):
@@ -188,13 +223,15 @@ class PuntoInspeccionTermografiaSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
-class LecturaPATSerializer(serializers.ModelSerializer):
+class LecturaPATSerializer(MedicionesSerializer):
     class Meta:
         model = LecturaPAT
         fields = ('id_lectura', 'tipo_lectura', 'distancia_m', 'valor_ohm', 'observaciones')
+        # Una resistencia negativa es un error de carga
+        extra_kwargs = {'valor_ohm': {'min_value': 0}}
 
 
-class EnsayoPATSerializer(serializers.ModelSerializer):
+class EnsayoPATSerializer(MedicionesSerializer):
     lecturas = LecturaPATSerializer(many=True, required=False)
 
     class Meta:
@@ -316,6 +353,11 @@ class VerificacionSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, se
             if not componente:
                 raise serializers.ValidationError({'sitio': 'Debe enviar sitio o componente.'})
             attrs['sitio'] = componente.sitio
+        componente = attrs.get('componente')
+        if componente is not None and componente.sitio_id != attrs['sitio'].pk:
+            # Si no, la verificación cambiaría el estado de otro sitio en el mapa
+            raise serializers.ValidationError({
+                'componente': f'El regulador {componente} no pertenece al sitio {attrs["sitio"]}.'})
         self._validar_fecha(attrs)
         self._resolver_gps(attrs)
         self._validar_elementos(attrs)
