@@ -2,13 +2,13 @@
  * SIGVER - Trabajo sin conexión: cola de verificaciones, altas de equipos y evidencias de reclamos (IndexedDB), contadores
  * de pendientes, estado de la conexión y sincronización automática.
  */
-import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=139';
-import { fetchConTimeout, describirErrorServidor } from './api.js?v=139';
-import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=139';
-import { estado } from './estado.js?v=139';
-import { agregarElementos, agregarEnsayosPat } from './util.js?v=139';
-import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=139';   // import circular: solo al enviar
-import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=139';   // import circular: solo al enviar
+import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=140';
+import { fetchConTimeout, describirErrorServidor } from './api.js?v=140';
+import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=140';
+import { estado } from './estado.js?v=140';
+import { agregarElementos, agregarEnsayosPat } from './util.js?v=140';
+import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=140';   // import circular: solo al enviar
+import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=140';   // import circular: solo al enviar
 
 let isSyncing = false;
 let cantidadPendientes = 0;
@@ -72,6 +72,11 @@ export async function actualizarContadorPendientes() {
 // ==========================================
 const esAlta = (p) => p.tipo === 'alta_etc' || p.tipo === 'alta_regulador';
 const esEvidencia = (p) => p.tipo === 'evidencia_reclamo';
+
+// Errores 4xx que no se arreglan reintentando igual (datos inválidos, sin permiso,
+// conflicto, etc.): se marcan para revisión en lugar de quedar pendientes para siempre.
+// 401 (sesión vencida), 408 (timeout) y 429 (demasiados intentos) sí se reintentan.
+const esRechazoDefinitivo = (estado) => estado >= 400 && estado < 500 && ![401, 408, 429].includes(estado);
 
 function armarFormData(payload) {
     if (esAlta(payload)) return armarEnvioAlta(payload);
@@ -156,8 +161,9 @@ export async function sincronizarPendientes(esManual = false) {
             } else if (esEvidencia(payload) && [400, 403, 404].includes(res.status) && await evidenciaYaAplicada(payload)) {
                 // Ya había llegado (se cortó la respuesta la vez anterior): nada que reintentar
                 await eliminarDeOutbox(payload.client_uuid);
-            } else if (res.status === 400 || res.status === 403 || (esEvidencia(payload) && res.status === 404)) {
-                // Queda guardada y marcada para revisión (antes se perdía sin aviso)
+            } else if (esRechazoDefinitivo(res.status)) {
+                // Queda guardada y marcada para revisión (antes se perdía sin aviso).
+                // Los 5xx, 401, 408 y 429 no entran acá: quedan pendientes y se reintentan solos.
                 const detalle = await describirErrorServidor(res);
                 console.error('[Sync] Rechazada por el servidor:', payload.client_uuid, detalle);
                 await guardarVerificacionOffline({ ...payload, estado_sync: 'error', ultimo_error: detalle });

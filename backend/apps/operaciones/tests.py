@@ -23,7 +23,7 @@ from apps.inventario.models import (
 from apps.usuarios.models import Usuario
 from . import reclamos
 from .models import (
-    EnsayoPAT, HistorialReclamo, LecturaPAT, MedicionTermografia, PuntoInspeccionTermografia,
+    EnsayoPAT, LecturaPAT, MedicionTermografia, PuntoInspeccionTermografia,
     Reclamo, Verificacion, VerificacionETC, nivel_termografico,
 )
 
@@ -1253,3 +1253,102 @@ class JefeDeDepartamentoTests(BaseSigverTest):
     def test_un_supervisor_con_agencias_sigue_limitado(self):
         res = self.cliente(self.supervisor).get(self.url)
         self.assertEqual({r['id_reclamo'] for r in res.data['results']}, {'REC-J0', 'REC-J2'})
+
+
+class EnvioSimultaneoTests(BaseSigverTest):
+    """Dos envíos del mismo client_uuid al mismo tiempo: el segundo no da error 500."""
+    url = '/api/operaciones/verificaciones-etc/'
+
+    def test_carrera_de_reenvio_devuelve_la_existente(self):
+        from unittest import mock
+
+        from .serializers import VerificacionETCSerializer
+
+        datos = {
+            'id_verificacion': 'VERIF-ETC-CARRERA', 'client_uuid': str(uuid.uuid4()),
+            'equipo_etc': str(self.equipo.id), 'fecha_verificacion': timezone.now().isoformat(),
+            'tiene_inconveniente': 'false', 'observaciones': '', 'requiere_reclamo': 'false', 'prioridad': '',
+        }
+        validar = VerificacionETCSerializer.is_valid
+        carrera = {'pendiente': True}
+
+        def validar_y_perder_la_carrera(serializer, *args, **kwargs):
+            valido = validar(serializer, *args, **kwargs)
+            if carrera.pop('pendiente', False):
+                # Otro request con los mismos datos se guarda justo después de esta validación
+                otro = VerificacionETCSerializer(data=serializer.initial_data, context=serializer.context)
+                validar(otro, raise_exception=True)
+                otro.save()
+            return valido
+
+        with mock.patch.object(VerificacionETCSerializer, 'is_valid', validar_y_perder_la_carrera):
+            res = self.cliente(self.tecnico).post(self.url, datos, format='multipart')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(VerificacionETC.objects.filter(client_uuid=datos['client_uuid']).count(), 1)
+
+
+class FotosProtegidasTests(BaseSigverTest):
+    """Las fotos de /media/ solo las ve el staff que puede ver el registro."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._media = tempfile.mkdtemp()
+        cls._override = override_settings(MEDIA_ROOT=cls._media)
+        cls._override.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._override.disable()
+        shutil.rmtree(cls._media, ignore_errors=True)
+        super().tearDownClass()
+
+    def setUp(self):
+        datos = {
+            'id_verificacion': 'VERIF-ETC-FOTO', 'client_uuid': str(uuid.uuid4()),
+            'equipo_etc': str(self.equipo.id), 'fecha_verificacion': timezone.now().isoformat(),
+            'tiene_inconveniente': 'false', 'observaciones': '', 'requiere_reclamo': 'false', 'prioridad': '',
+            'foto': imagen_de_prueba('equipo.jpg'),
+        }
+        res = self.cliente(self.tecnico).post('/api/operaciones/verificaciones-etc/', datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.verificacion = VerificacionETC.objects.get(client_uuid=datos['client_uuid'])
+        self.assertEqual(self.verificacion.agencia_responsable, self.agencia)
+        self.url = '/media/' + self.verificacion.foto.name
+
+    def test_sin_sesion_redirige_al_login(self):
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+
+    def test_tecnico_no_entra_al_admin_ni_ve_fotos(self):
+        self.client.force_login(self.tecnico)
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+
+    @override_settings(DEBUG=True)
+    def test_supervisor_de_la_zona_ve_la_foto(self):
+        self.client.force_login(self.supervisor)
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(b''.join(res.streaming_content).startswith(b'\xff\xd8'))  # JPEG
+        self.assertIn('private', res['Cache-Control'])
+
+    @override_settings(DEBUG=False)
+    def test_en_produccion_la_entrega_nginx(self):
+        self.client.force_login(self.supervisor)
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res['X-Accel-Redirect'], '/media-protegida/' + self.verificacion.foto.name)
+        self.assertEqual(res['Content-Type'], 'image/jpeg')
+        self.assertEqual(res.content, b'')
+
+    def test_supervisor_de_otra_zona_no_la_ve(self):
+        otro = Usuario.objects.create_user('super_otro', password='x', rol='supervisor_zona')
+        otro.agencias_asignadas.add(self.otra_agencia)
+        self.client.force_login(otro)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    @override_settings(DEBUG=True)
+    def test_archivo_sin_registro_o_fuera_de_media_da_404(self):
+        self.client.force_login(Usuario.objects.create_superuser('root_media', password='x'))
+        self.assertEqual(self.client.get('/media/verificaciones_etc/no-existe.jpg').status_code, 404)
+        self.assertEqual(self.client.get('/media/../config/settings/base.py').status_code, 404)
+        self.assertEqual(self.client.get('/media/%2e%2e/manage.py').status_code, 404)

@@ -34,7 +34,7 @@ conexión y enviar lo pendiente cuando vuelve la red.
 ```
 Celular (PWA)                         Servidor (Docker Compose)
 ┌──────────────────────┐   HTTPS    ┌─────────────────────────────────────────┐
-│ Interfaz (JS ES6)    │──────────► │ nginx ── archivos de la PWA, fotos       │
+│ Interfaz (JS ES6)    │──────────► │ nginx ── archivos de la PWA              │
 │ Service Worker       │            │   │                                      │
 │ IndexedDB (cola)     │            │   └──► Django + DRF (gunicorn)           │
 └──────────────────────┘            │          ├── API REST (JWT)              │
@@ -228,3 +228,24 @@ sin instalar certificados. Mientras corre, Django usa la configuración de produ
 - Una copia en el mismo disco no protege de una falla del disco, y una copia que nunca se restauró no está comprobada.
 - **Fotos en espejo y no en copias diarias completas:** una foto subida nunca cambia, así que 14 copias de la misma foto no protegen más que una. Con copias completas, el espacio crecería como el total de fotos multiplicado por los días guardados: unos 56 GB al año con un uso de 20 verificaciones diarias, contra unos 4 GB con el espejo. En la instalación de ANDE, el destino de las
 copias lo define el área de informática.
+
+### ADR-019: Fotos solo para quien puede ver el registro
+**Decisión:** nginx ya no sirve `/media/` directamente. Cada pedido pasa por Django
+(`apps/operaciones/archivos.py`), que exige sesión de staff, busca a qué registro
+pertenece la foto y aplica el mismo alcance por rol que el admin. Si corresponde,
+responde con `X-Accel-Redirect` y nginx entrega el archivo desde una ubicación interna.
+
+**Razones:**
+- Las fotos muestran instalaciones de la red y a veces personas: con un enlace
+  filtrado, cualquiera podía abrirlas sin iniciar sesión.
+- Con `X-Accel-Redirect`, Django solo decide el permiso; la descarga la hace nginx,
+  así que gunicorn no queda ocupado enviando archivos.
+- Un archivo sin registro o fuera del alcance responde 404, sin confirmar que existe.
+
+### ADR-020: Integración continua
+**Decisión:** GitHub Actions (`.github/workflows/ci.yml`) corre en cada push ruff,
+el control de migraciones pendientes, la sintaxis de la PWA, el control de versión
+`?v=` y todas las pruebas de Django contra PostGIS 15-3.3, la misma base que en producción.
+
+**Razones:** un error se detecta en el push y no al instalar. Las reglas de ruff
+están fijadas en `backend/ruff.toml`, así cualquier versión revisa lo mismo.

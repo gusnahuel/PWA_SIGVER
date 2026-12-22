@@ -69,6 +69,10 @@ desarrollo (ruff, pytest) van en el entorno virtual de la PC:
 `scripts/test.sh apps.operaciones` (una app). Usan una base temporal y siempre la
 configuración de desarrollo, así que funcionan también con el modo ngrok activo.
 
+**Integración continua:** GitHub Actions corre ruff, el control de migraciones,
+la sintaxis de la PWA y todas las pruebas contra PostGIS en cada push
+(`.github/workflows/ci.yml`).
+
 ### HTTPS y celulares de prueba
 
 Fuera de `localhost`, los navegadores solo permiten service worker, GPS y cámara

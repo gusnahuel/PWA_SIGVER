@@ -2,9 +2,9 @@
  * SIGVER - Mediciones del formulario de reguladores (paso 4):
  * termografías y ensayos de puesta a tierra (PAT), con alta, edición y borrado.
  */
-import { fetchConToken } from './api.js?v=139';
-import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=139';
-import { abrirModal, cerrarModal, confirmar, limpiarErrores, marcarError, registrarAcciones } from './ui.js?v=139';
+import { fetchConToken } from './api.js?v=140';
+import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=140';
+import { abrirModal, cerrarModal, confirmar, limpiarErrores, marcarError, registrarAcciones } from './ui.js?v=140';
 
 let termografias = [];
 let indiceEdicionTermografia = -1; // -1 = agregando una nueva

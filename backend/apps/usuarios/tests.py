@@ -285,7 +285,8 @@ class CambiarClaveTests(TestCase):
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password('Transformador-77'))
         # El otro celular ya no puede renovar su sesión; este sigue con los tokens nuevos
-        renovar = lambda r: self.client.post(reverse('token_refresh'), {'refresh': r}, content_type='application/json')
+        def renovar(r):
+            return self.client.post(reverse('token_refresh'), {'refresh': r}, content_type='application/json')
         self.assertEqual(renovar(otro_celular['refresh']).status_code, 401)
         self.assertEqual(renovar(res.json()['refresh']).status_code, 200)
 

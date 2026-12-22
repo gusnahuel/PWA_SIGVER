@@ -8,6 +8,7 @@ from io import BytesIO
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.staticfiles import finders
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
@@ -50,22 +51,39 @@ class SincronizacionIdempotenteMixin:
         # Mínimo privilegio: el técnico ve las suyas, el supervisor las de sus agencias
         return filtrar_verificaciones_por_rol(self.request.user, super().get_queryset())
 
+    def _ya_recibida(self, client_uuid):
+        if not client_uuid:
+            return None
+        try:
+            existente = self.get_queryset().filter(client_uuid=client_uuid).first()
+        except (ValueError, DjangoValidationError):
+            return None
+        if existente is None:
+            return None
+        return Response(self.get_serializer(existente).data, status=status.HTTP_200_OK)
+
     def create(self, request, *args, **kwargs):
         client_uuid = request.data.get('client_uuid')
-        if client_uuid:
-            try:
-                existente = self.get_queryset().filter(client_uuid=client_uuid).first()
-            except (ValueError, DjangoValidationError):
-                existente = None
-            if existente is not None:
-                return Response(self.get_serializer(existente).data, status=status.HTTP_200_OK)
+        respuesta = self._ya_recibida(client_uuid)
+        if respuesta is not None:
+            return respuesta
 
         serializer = self.get_serializer(data=request.data)
         if not serializer.is_valid():
             logger.warning('Verificación rechazada (%s): %s', self.__class__.__name__, serializer.errors)
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-        self.perform_create(serializer)
+        try:
+            with transaction.atomic():
+                self.perform_create(serializer)
+        except IntegrityError:
+            # Dos envíos simultáneos del mismo client_uuid (el celular reintentó
+            # antes de recibir la respuesta): el otro ganó la carrera. Se responde
+            # como un reenvío normal en lugar de un error 500.
+            respuesta = self._ya_recibida(client_uuid)
+            if respuesta is not None:
+                return respuesta
+            raise
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
 

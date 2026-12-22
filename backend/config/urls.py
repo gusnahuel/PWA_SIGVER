@@ -3,8 +3,7 @@ SIGVER - URLs raíz
 """
 from django.contrib import admin
 from django.urls import path, include
-from django.conf import settings
-from django.conf.urls.static import static
+from apps.operaciones.archivos import servir_media
 from apps.operaciones.views import generar_informe_pdf
 from apps.usuarios.views import LoginView, LogoutView, RenovarTokenView
 
@@ -17,7 +16,6 @@ urlpatterns = [
     path('api/inventario/', include('apps.inventario.urls')),
     path('api/operaciones/', include('apps.operaciones.urls')),
     path('reportes/<str:tipo>/<uuid:id>/', generar_informe_pdf, name='generar_pdf'),
+    # Fotos: siempre con sesión de staff y alcance por rol (ver apps/operaciones/archivos.py)
+    path('media/<path:ruta>', servir_media, name='media'),
 ]
-
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
