@@ -214,7 +214,7 @@ class MedicionTermografiaSerializer(MedicionesSerializer):
                   'delta_temperatura_c', 'nivel_termografico', 'observaciones')
         # Los calcula el servidor con las temperaturas (MedicionTermografia.save)
         read_only_fields = ('delta_temperatura_c', 'nivel_termografico')
-        extra_kwargs = {'corriente_a': {'min_value': 0}}
+        extra_kwargs = {'corriente_a': {'min_value': Decimal(0)}}
 
 
 class PuntoInspeccionTermografiaSerializer(serializers.ModelSerializer):
@@ -228,7 +228,7 @@ class LecturaPATSerializer(MedicionesSerializer):
         model = LecturaPAT
         fields = ('id_lectura', 'tipo_lectura', 'distancia_m', 'valor_ohm', 'observaciones')
         # Una resistencia negativa es un error de carga
-        extra_kwargs = {'valor_ohm': {'min_value': 0}}
+        extra_kwargs = {'valor_ohm': {'min_value': Decimal(0)}}
 
 
 class EnsayoPATSerializer(MedicionesSerializer):
