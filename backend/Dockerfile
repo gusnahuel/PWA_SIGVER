@@ -8,21 +8,24 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-# Dependencias del sistema (PostGIS, WeasyPrint, Pillow)
+# Dependencias del sistema: solo lo que se usa al ejecutar.
+# Sin compiladores ni paquetes -dev: todas las dependencias de Python llegan
+# precompiladas (psycopg[binary], Pillow, WeasyPrint...), así la imagen pesa
+# bastante menos. Si algún día un paquete de requirements.txt no trae versión
+# precompilada para Python 3.12, pip va a fallar pidiendo un compilador: en ese
+# caso, agregar build-essential (y el -dev que pida) solo mientras se instala.
+# - postgresql-client: pg_isready en entrypoint.sh
+# - gdal-bin: trae las librerías GDAL, PROJ y GEOS que usa GeoDjango
+# - binutils: GeoDjango lo usa para ubicar esas librerías
+# - pango/harfbuzz/cairo: WeasyPrint (actas PDF)
+# - curl: para revisar el servicio desde dentro del contenedor
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libpq-dev \
-    postgresql-client \ 
+    postgresql-client \
     gdal-bin \
-    libgdal-dev \
     binutils \
-    libproj-dev \
     libpango-1.0-0 \
     libpangoft2-1.0-0 \
     libharfbuzz0b \
-    libffi-dev \
-    libjpeg-dev \
-    libopenjp2-7-dev \
     libcairo2 \
     curl \
     && rm -rf /var/lib/apt/lists/*
@@ -32,7 +35,9 @@ WORKDIR /app
 
 # Copiar requirements e instalar
 COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+# --only-binary: si un paquete no trae versión precompilada, falla con un
+# mensaje claro en lugar de intentar compilarlo sin compilador
+RUN pip install --upgrade pip && pip install --only-binary :all: -r requirements.txt
 
 # Copiar el proyecto
 COPY . .

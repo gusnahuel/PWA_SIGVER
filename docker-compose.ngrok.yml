@@ -6,7 +6,16 @@
 #   y solo se acepta la dirección de ngrok (y localhost).
 # - Cierra los puertos 8000 (Django directo) y 5432 (base de datos) hacia la red:
 #   todo entra por nginx.
+# - nginx escucha solo en esta PC (127.0.0.1): todo entra por ngrok. Si un
+#   equipo de la red local llegara directo a nginx, podría poner una IP falsa
+#   en X-Forwarded-For (con 2 proxies, Django toma esa como la del usuario) y
+#   bloquear el ingreso de otro equipo con intentos fallidos a su nombre.
 services:
+  nginx:
+    ports: !override
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+
   db:
     ports: !reset []
 

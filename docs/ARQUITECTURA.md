@@ -245,7 +245,8 @@ responde con `X-Accel-Redirect` y nginx entrega el archivo desde una ubicación 
 ### ADR-020: Integración continua
 **Decisión:** GitHub Actions (`.github/workflows/ci.yml`) corre en cada push ruff,
 el control de migraciones pendientes, la sintaxis de la PWA, el control de versión
-`?v=` y todas las pruebas de Django contra PostGIS 15-3.3, la misma base que en producción.
+`?v=` (todas las referencias iguales y, si cambió algo de `frontend/`, la versión
+tiene que haber subido: `scripts/control-version.sh`) y todas las pruebas de Django contra PostGIS 15-3.3, la misma base que en producción.
 
 **Razones:** un error se detecta en el push y no al instalar. Las reglas de ruff
 están fijadas en `backend/ruff.toml`, así cualquier versión revisa lo mismo.

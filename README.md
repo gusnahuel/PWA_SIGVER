@@ -104,8 +104,9 @@ La carpeta `nginx/certs/` está en `.gitignore`: las claves privadas nunca van a
 
 `scripts/ngrok.sh` publica SIGVER con ngrok: HTTPS válido, sin instalar la CA en
 los celulares. Mientras corre, Django usa la configuración de producción (sin DEBUG),
-solo acepta la dirección de ngrok y no se publican los puertos 8000 ni 5432
-(`docker-compose.ngrok.yml`). Ctrl+C lo corta y vuelve al modo desarrollo.
+solo acepta la dirección de ngrok, no se publican los puertos 8000 ni 5432 y nginx
+atiende solo a esta PC: los demás equipos, incluso los de la red local, entran por
+ngrok (`docker-compose.ngrok.yml`). Ctrl+C lo corta y vuelve al modo desarrollo.
 
 1. **Una sola vez:** crear una cuenta gratis en ngrok, correr
    `ngrok config add-authtoken <TOKEN>` y poner el dominio fijo gratis de la cuenta
@@ -121,6 +122,9 @@ Mientras está activo, en esta PC también se entra por la dirección de ngrok
 ```bash
 scripts/version.sh   # sube el ?v= en todos los archivos y corre collectstatic
 ```
+
+Hay que correrlo cada vez que cambia algo de `frontend/`. Si se olvida, el CI
+falla (`scripts/control-version.sh`, que también se puede correr antes de subir).
 
 ### Copia de seguridad
 

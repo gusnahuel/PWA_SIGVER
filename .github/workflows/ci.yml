@@ -84,6 +84,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # el control de versión compara con el commit anterior
 
       - uses: actions/setup-node@v4
         with:
@@ -102,3 +104,12 @@ jobs:
             echo "Hay archivos con otra versión: correr scripts/version.sh" >&2
             exit 1
           fi
+
+      - name: Si cambió la PWA, la versión subió
+        env:
+          # En un pull request se compara con la rama destino; en un push,
+          # con lo que había antes del push (vacío en una rama nueva).
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then BASE=origin/main; fi
+          scripts/control-version.sh "$BASE"
