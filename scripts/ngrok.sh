@@ -72,4 +72,6 @@ cat <<MSG
 MSG
 # ngrok habla con nginx por HTTPS (puerto 443), así nginx y Django saben que
 # la conexión es segura; ngrok no exige que el certificado local sea de confianza.
-ngrok http https://localhost:443 --url "https://$NGROK_DOMAIN" --log stdout --log-level warn
+# 127.0.0.1 y no localhost: en modo ngrok nginx escucha solo por IPv4, y
+# localhost puede resolverse primero como ::1 (IPv6).
+ngrok http https://127.0.0.1:443 --url "https://$NGROK_DOMAIN" --log stdout --log-level warn
