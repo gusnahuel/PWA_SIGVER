@@ -38,7 +38,7 @@ COMPOSE_PRUEBAS=(docker compose -f docker-compose.yml -f docker-compose.ngrok.ym
 volver_a_desarrollo() {
     echo
     echo "Volviendo al modo desarrollo..."
-    docker compose up -d db web >/dev/null
+    docker compose up -d db web nginx >/dev/null
     echo "Listo: SIGVER ya no está publicado en internet."
 }
 
