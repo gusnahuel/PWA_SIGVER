@@ -43,6 +43,34 @@ class TipoFallaETC(models.Model):
 
 
 # =====================================================
+# LISTA DE CHEQUEO (inspección visual)
+# =====================================================
+
+class ItemInspeccion(models.Model):
+    """
+    Ítem de la lista de chequeo de una verificación (inspección visual).
+    Es un catálogo: se ajusta desde el admin al manual de la ANDE sin tocar código.
+    Un ítem desactivado ya no se pregunta, pero sus respuestas anteriores se conservan.
+    """
+    TIPO_EQUIPO = [('REGULADOR', 'Regulador'), ('ETC', 'ETC')]
+    codigo = models.CharField(max_length=10, unique=True, help_text='Ej: R-T01')
+    tipo_equipo = models.CharField('equipo', max_length=10, choices=TIPO_EQUIPO)
+    grupo = models.CharField(max_length=60, help_text='Agrupa los ítems en la app. Ej: Tanque')
+    descripcion = models.CharField('descripción', max_length=200,
+                                   help_text='Redactado de forma que «conforme» sea el estado correcto')
+    orden = models.PositiveSmallIntegerField(default=0)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = 'Ítem de inspección'
+        verbose_name_plural = 'Ítems de inspección'
+        ordering = ['tipo_equipo', 'orden', 'codigo']
+
+    def __str__(self):
+        return f'{self.codigo} - {self.descripcion[:60]}'
+
+
+# =====================================================
 # VERIFICACIÓN DE REGULADORES
 # =====================================================
 
@@ -152,6 +180,23 @@ class Verificacion(models.Model):
         ('NO_VERIFICADOS', 'No se pudieron comparar'),
     ]
     ajustes_control = models.CharField('ajustes del control', max_length=15, choices=AJUSTES, blank=True)
+    # Lo que muestra el control en el momento de la visita
+    tension_salida_v = models.DecimalField(
+        'tensión de salida (V)', max_digits=4, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('90')), MaxValueValidator(Decimal('140'))],
+        help_text='En la base de 120 V del control')
+    corriente_carga_a = models.DecimalField(
+        'corriente de carga (A)', max_digits=6, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0')), MaxValueValidator(Decimal('5000'))])
+    PRUEBA_FUNCIONAL = [
+        ('OK', 'Subió y bajó, volvió a automático'),
+        ('FALLA', 'No respondió'),
+        ('NO_REALIZADA', 'No se hizo'),
+    ]
+    prueba_funcional = models.CharField(
+        'prueba funcional', max_length=15, choices=PRUEBA_FUNCIONAL, blank=True,
+        help_text='Subir y bajar un paso en manual y volver a automático')
+    nro_orden_trabajo = models.CharField('N.º de orden de trabajo', max_length=50, blank=True)
 
     # Fotos
     foto_frontal = models.ImageField(upload_to='verificaciones/frontal/%Y/%m/', null=True, blank=True)
@@ -274,6 +319,33 @@ class VerificacionETC(models.Model):
     tension_bateria_v = models.DecimalField(
         'tensión de la batería (V)', max_digits=4, decimal_places=1, null=True, blank=True,
         validators=[MinValueValidator(Decimal('0')), MaxValueValidator(Decimal('60'))])
+    tension_auxiliar_v = models.DecimalField(
+        'tensión auxiliar (V)', max_digits=4, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0')), MaxValueValidator(Decimal('300'))],
+        help_text='Del transformador de potencial que alimenta el control')
+
+    # Comunicaciones (las fallas F01 a F17 dicen que hay problema; esto dice cuánto)
+    TECNOLOGIA = [
+        ('LTE', '4G / LTE'), ('3G', '3G'), ('2G', '2G'),
+        ('SATELITAL', 'Satelital'), ('FIBRA', 'Fibra óptica'), ('RADIO', 'Radio'),
+    ]
+    tecnologia_com = models.CharField('tecnología de comunicación', max_length=10, choices=TECNOLOGIA, blank=True)
+    operadora = models.CharField(max_length=30, blank=True)
+    senal_dbm = models.SmallIntegerField(
+        'nivel de señal (dBm)', null=True, blank=True,
+        validators=[MinValueValidator(-140), MaxValueValidator(0)])
+
+    # Control y desgaste
+    version_firmware = models.CharField('versión de firmware', max_length=30, blank=True)
+    contador_operaciones = models.PositiveIntegerField(
+        'contador de operaciones', null=True, blank=True, validators=[MaxValueValidator(99_999_999)])
+    desgaste_contactos_pct = models.DecimalField(
+        'desgaste de contactos (%)', max_digits=4, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0')), MaxValueValidator(Decimal('100'))],
+        help_text='El que informa el control (reconectadores)')
+    foto_control = models.ImageField('foto del panel del control', upload_to='verificaciones_etc/control/%Y/%m/',
+                                     null=True, blank=True)
+    nro_orden_trabajo = models.CharField('N.º de orden de trabajo', max_length=50, blank=True)
 
     client_uuid = models.UUIDField(unique=True)
     synced_at = models.DateTimeField(auto_now_add=True)
@@ -352,6 +424,40 @@ class LecturaUnidad(models.Model):
         if anterior is None or anterior.contador_operaciones is None or self.contador_operaciones is None:
             return None
         return self.contador_operaciones - anterior.contador_operaciones
+
+
+class RespuestaInspeccion(models.Model):
+    """Respuesta a un ítem de la lista de chequeo en una verificación (regulador o ETC)."""
+    RESULTADO = [
+        ('CONFORME', 'Conforme'),
+        ('NO_CONFORME', 'No conforme'),
+        ('NO_APLICA', 'No aplica'),
+    ]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    verificacion = models.ForeignKey(Verificacion, null=True, blank=True, on_delete=models.CASCADE,
+                                     related_name='inspeccion')
+    verificacion_etc = models.ForeignKey(VerificacionETC, null=True, blank=True, on_delete=models.CASCADE,
+                                         related_name='inspeccion')
+    item = models.ForeignKey(ItemInspeccion, on_delete=models.PROTECT, related_name='respuestas',
+                             verbose_name='ítem')
+    resultado = models.CharField(max_length=12, choices=RESULTADO)
+    observacion = models.CharField('observación', max_length=300, blank=True)
+
+    class Meta:
+        verbose_name = 'Respuesta de inspección'
+        verbose_name_plural = 'Respuestas de inspección'
+        ordering = ['item__orden', 'item__codigo']
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(verificacion__isnull=False, verificacion_etc__isnull=True)
+                           | models.Q(verificacion__isnull=True, verificacion_etc__isnull=False)),
+                name='respuesta_de_una_sola_verificacion'),
+            models.UniqueConstraint(fields=['verificacion', 'item'], name='un_item_por_verificacion'),
+            models.UniqueConstraint(fields=['verificacion_etc', 'item'], name='un_item_por_verificacion_etc'),
+        ]
+
+    def __str__(self):
+        return f'{self.item.codigo}: {self.get_resultado_display()}'
 
 
 # =====================================================
@@ -494,6 +600,13 @@ class EnsayoPAT(models.Model):
     equipo_medicion = models.CharField(max_length=100, blank=True)
     temperatura_ambiente_c = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
     condicion_suelo = models.CharField(max_length=30, blank=True, help_text='Ej: Húmedo / Seco')
+    TIERRA = [
+        ('TANQUE', 'Tanque del regulador'), ('DESCARGADORES', 'Descargadores'),
+        ('CONTROL', 'Gabinete de control'), ('NEUTRO', 'Neutro'), ('MALLA', 'Malla del sitio'),
+        ('OTRA', 'Otra'),
+    ]
+    tierra_medida = models.CharField('tierra medida', max_length=15, choices=TIERRA, blank=True)
+    desconectada = models.BooleanField('desconectada del sistema al medir', null=True, blank=True)
 
     RESULTADO = [
         ('CONFORME', 'Conforme'),

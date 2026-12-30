@@ -24,8 +24,8 @@ from apps.inventario.models import (
 from apps.usuarios.models import Usuario
 from . import reclamos
 from .models import (
-    EnsayoPAT, LecturaPAT, LecturaUnidad, MedicionTermografia, PuntoInspeccionTermografia,
-    Reclamo, Verificacion, VerificacionETC, nivel_termografico,
+    EnsayoPAT, ItemInspeccion, LecturaPAT, LecturaUnidad, MedicionTermografia, PuntoInspeccionTermografia,
+    Reclamo, RespuestaInspeccion, TipoFallaETC, Verificacion, VerificacionETC, nivel_termografico,
 )
 
 
@@ -1720,3 +1720,157 @@ class LecturasDelControlTests(BaseSigverTest):
         v = VerificacionETC.objects.get(client_uuid=datos['client_uuid'])
         self.client.force_login(self.supervisor)
         self.assertEqual(self.client.get(reverse('generar_pdf', args=['etc', v.id])).status_code, 200)
+
+
+class InspeccionYMedicionesTests(BaseSigverTest):
+    """Lista de chequeo (regulador y ETC), mediciones del control y del ETC, y datos del ensayo PAT."""
+    url_reg = '/api/operaciones/verificaciones/'
+    url_etc = '/api/operaciones/verificaciones-etc/'
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._media = tempfile.mkdtemp()
+        cls._override = override_settings(MEDIA_ROOT=cls._media)
+        cls._override.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._override.disable()
+        shutil.rmtree(cls._media, ignore_errors=True)
+        super().tearDownClass()
+
+    def item(self, codigo):
+        return ItemInspeccion.objects.get(codigo=codigo)   # los carga la migración 0020
+
+    def respuestas(self, *pares):
+        return json.dumps([{'item': self.item(c).pk, 'resultado': r, 'observacion': o} for c, r, o in pares])
+
+    def datos_etc(self, **extra):
+        datos = {
+            'id_verificacion': f'VERIF-ETC-{uuid.uuid4().hex[:8]}', 'client_uuid': str(uuid.uuid4()),
+            'equipo_etc': str(self.equipo.id), 'fecha_verificacion': timezone.now().isoformat(),
+            'tiene_inconveniente': 'false', 'observaciones': '', 'requiere_reclamo': 'false', 'prioridad': '',
+        }
+        datos.update(extra)
+        return datos
+
+    def test_catalogo_por_tipo_de_equipo(self):
+        res = self.cliente(self.tecnico).get('/api/operaciones/items-inspeccion/')
+        self.assertEqual(res.status_code, 200)
+        tipos = {i['tipo_equipo'] for i in res.data}
+        self.assertEqual(tipos, {'REGULADOR', 'ETC'})
+        ItemInspeccion.objects.filter(codigo='R-T01').update(activo=False)
+        res = self.cliente(self.tecnico).get('/api/operaciones/items-inspeccion/')
+        self.assertNotIn('R-T01', [i['codigo'] for i in res.data])
+
+    def test_regulador_guarda_inspeccion_y_mediciones(self):
+        datos = self.datos_regulador(
+            inspeccion=self.respuestas(('R-T01', 'CONFORME', ''), ('R-T02', 'NO_CONFORME', 'Fuga en la junta'),
+                                       ('R-E04', 'NO_APLICA', '')),
+            tension_salida_v='121.35', corriente_carga_a='85.5', prueba_funcional='OK', nro_orden_trabajo='OT-123')
+        res = self.cliente(self.tecnico).post(self.url_reg, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        v = Verificacion.objects.get(client_uuid=datos['client_uuid'])
+        self.assertEqual((str(v.tension_salida_v), str(v.corriente_carga_a), v.prueba_funcional, v.nro_orden_trabajo),
+                         ('121.4', '85.5', 'OK', 'OT-123'))
+        nc = v.inspeccion.get(resultado='NO_CONFORME')
+        self.assertEqual((nc.item.codigo, nc.observacion), ('R-T02', 'Fuga en la junta'))
+        self.assertEqual(v.inspeccion.count(), 3)
+
+    def test_item_del_otro_equipo_o_repetido_se_rechaza(self):
+        for respuestas in (self.respuestas(('E-M01', 'CONFORME', '')),
+                           self.respuestas(('R-T01', 'CONFORME', ''), ('R-T01', 'NO_CONFORME', ''))):
+            res = self.cliente(self.tecnico).post(self.url_reg, self.datos_regulador(inspeccion=respuestas),
+                                                  format='multipart')
+            self.assertEqual(res.status_code, 400)
+            self.assertIn('inspeccion', res.data)
+        self.assertFalse(Verificacion.objects.exists())
+
+    def test_item_desactivado_despues_de_guardar_sin_senal_se_acepta(self):
+        respuestas = self.respuestas(('R-T01', 'CONFORME', ''))
+        ItemInspeccion.objects.filter(codigo='R-T01').update(activo=False)
+        res = self.cliente(self.tecnico).post(self.url_reg, self.datos_regulador(inspeccion=respuestas),
+                                              format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+
+    def test_etc_guarda_inspeccion_mediciones_y_fallas_multiples(self):
+        f1, f2 = TipoFallaETC.objects.filter(gravedad='BAJA')[:2]
+        datos = self.datos_etc(
+            inspeccion=self.respuestas(('E-M01', 'CONFORME', ''), ('E-M03', 'NO_APLICA', '')),
+            tecnologia_com='LTE', operadora='Tigo', senal_dbm='-95', tension_auxiliar_v='220.4',
+            version_firmware='1.2.3', contador_operaciones='412', desgaste_contactos_pct='12.55',
+            nro_orden_trabajo='OT-9', foto_control=imagen_de_prueba('panel.jpg'), fallas=[f1.pk, f2.pk])
+        res = self.cliente(self.tecnico).post(self.url_etc, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        v = VerificacionETC.objects.get(client_uuid=datos['client_uuid'])
+        self.assertEqual((v.tecnologia_com, v.operadora, v.senal_dbm, str(v.tension_auxiliar_v), v.version_firmware,
+                          v.contador_operaciones, str(v.desgaste_contactos_pct), v.nro_orden_trabajo),
+                         ('LTE', 'Tigo', -95, '220.4', '1.2.3', 412, '12.6', 'OT-9'))
+        self.assertTrue(v.foto_control)
+        self.assertEqual(v.fallas.count(), 2)   # las fallas repetidas en el multipart siguen llegando todas
+        self.assertEqual(v.inspeccion.count(), 2)
+
+    def test_etc_valores_imposibles_se_rechazan(self):
+        for campo, valor in (('senal_dbm', '20'), ('desgaste_contactos_pct', '120'), ('tension_auxiliar_v', '400')):
+            res = self.cliente(self.tecnico).post(self.url_etc, self.datos_etc(**{campo: valor}), format='multipart')
+            self.assertEqual(res.status_code, 400, campo)
+            self.assertIn(campo, res.data)
+
+    def test_etc_item_de_regulador_se_rechaza(self):
+        res = self.cliente(self.tecnico).post(self.url_etc, self.datos_etc(
+            inspeccion=self.respuestas(('R-T01', 'CONFORME', ''))), format='multipart')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('inspeccion', res.data)
+
+    def test_ensayo_pat_con_tierra_medida(self):
+        ensayos = [{'id_ensayo': 'PAT-TIERRA', 'fecha_ensayo': timezone.now().isoformat(), 'resultado': 'CONFORME',
+                    'tierra_medida': 'DESCARGADORES', 'desconectada': True,
+                    'lecturas': [{'id_lectura': 'L-T', 'tipo_lectura': 'MEDICION', 'distancia_m': 20, 'valor_ohm': 4}]}]
+        res = self.cliente(self.tecnico).post(self.url_reg, self.datos_regulador(ensayos_pat=json.dumps(ensayos)),
+                                              format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        e = EnsayoPAT.objects.get(id_ensayo='PAT-TIERRA')
+        self.assertEqual((e.tierra_medida, e.desconectada), ('DESCARGADORES', True))
+
+    def test_admin_y_acta_muestran_la_inspeccion(self):
+        datos = self.datos_regulador(inspeccion=self.respuestas(('R-T02', 'NO_CONFORME', 'Fuga en la junta')),
+                                     prueba_funcional='FALLA')
+        self.cliente(self.tecnico).post(self.url_reg, datos, format='multipart')
+        v = Verificacion.objects.get(client_uuid=datos['client_uuid'])
+        self.client.force_login(self.supervisor)
+        admin = self.client.get(reverse('admin:operaciones_verificacion_change', args=[v.pk]))
+        self.assertContains(admin, 'Fuga en la junta')
+        self.assertContains(admin, 'No conforme')
+        self.assertEqual(self.client.get(reverse('generar_pdf', args=['regulador', v.id])).status_code, 200)
+        etc = self.datos_etc(inspeccion=self.respuestas(('E-M02', 'NO_CONFORME', 'Palanca baja')))
+        self.cliente(self.tecnico).post(self.url_etc, etc, format='multipart')
+        v_etc = VerificacionETC.objects.get(client_uuid=etc['client_uuid'])
+        self.assertContains(self.client.get(reverse('admin:operaciones_verificacionetc_change', args=[v_etc.pk])),
+                            'Palanca baja')
+        self.assertEqual(self.client.get(reverse('generar_pdf', args=['etc', v_etc.id])).status_code, 200)
+
+    def test_numeros_vacios_se_guardan_sin_dato(self):
+        # La app manda '' en los números que el técnico dejó vacíos (y así quedaron en la cola sin señal)
+        vacios = {'tension_referencia_v': '', 'ancho_banda_v': '', 'temporizacion_s': '', 'tension_salida_v': '',
+                  'corriente_carga_a': ''}
+        res = self.cliente(self.tecnico).post(self.url_reg, self.datos_regulador(**vacios), format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        v = Verificacion.objects.get(client_uuid=res.data['client_uuid'])
+        self.assertIsNone(v.temporizacion_s)
+        vacios = {'tension_bateria_v': '', 'tension_auxiliar_v': '', 'senal_dbm': '', 'contador_operaciones': '',
+                  'desgaste_contactos_pct': ''}
+        res = self.cliente(self.tecnico).post(self.url_etc, self.datos_etc(**vacios), format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertIsNone(VerificacionETC.objects.get(client_uuid=res.data['client_uuid']).senal_dbm)
+
+    def test_item_respondido_no_se_borra(self):
+        self.cliente(self.tecnico).post(self.url_reg, self.datos_regulador(
+            inspeccion=self.respuestas(('R-T01', 'CONFORME', ''))), format='multipart')
+        from .admin import ItemInspeccionAdmin
+        admin_items = ItemInspeccionAdmin(ItemInspeccion, admin_site)
+        req = RequestFactory().get('/')
+        req.user = Usuario.objects.create_superuser('root', password='x')
+        self.assertFalse(admin_items.has_delete_permission(req, self.item('R-T01')))
+        self.assertTrue(admin_items.has_delete_permission(req, self.item('R-T02')))
+        self.assertTrue(RespuestaInspeccion.objects.exists())

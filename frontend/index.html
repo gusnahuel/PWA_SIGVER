@@ -16,8 +16,8 @@
     <link rel="preload" href="/static/vendor/inter-5.2.5/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
     <!-- Nuestro CSS: variables compartidas con el admin + estilos de la app -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=143">
-    <link rel="stylesheet" href="/static/css/style.css?v=143">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=144">
+    <link rel="stylesheet" href="/static/css/style.css?v=144">
 
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#002f6c">
@@ -303,6 +303,11 @@
                 </select>
             </div>
 
+            <div class="form-group">
+                <label for="verif-orden-trabajo">N.º de orden de trabajo</label>
+                <input type="text" id="verif-orden-trabajo" class="form-control" maxlength="50" autocomplete="off" placeholder="Si tiene. Ej: OT-2026-0153">
+            </div>
+
             <section class="tarjeta" style="margin-bottom: 16px;">
                 <div class="tarjeta-titulo"><span>Estado operativo</span></div>
                 <div class="campo">
@@ -348,10 +353,83 @@
                         <input type="text" id="verif-operador" class="form-control" maxlength="100" placeholder="Nombre">
                     </div>
                 </div>
-                <div class="campo" style="margin-bottom: 0;">
-                    <label for="verif-bateria" class="field-label">Tensión de la batería (V, opcional)</label>
-                    <input type="number" id="verif-bateria" class="form-control" inputmode="decimal" step="0.1" min="0" max="60" placeholder="Ej: 24,8">
+                <div class="form-row" style="margin-bottom: 0;">
+                    <div class="campo" style="margin-bottom: 0;">
+                        <label for="verif-bateria" class="field-label">Batería (V)</label>
+                        <input type="number" id="verif-bateria" class="form-control" inputmode="decimal" placeholder="Ej: 24,8">
+                    </div>
+                    <div class="campo" style="margin-bottom: 0;">
+                        <label for="verif-auxiliar" class="field-label">Tensión auxiliar (V)</label>
+                        <input type="number" id="verif-auxiliar" class="form-control" inputmode="decimal" placeholder="Ej: 220">
+                    </div>
                 </div>
+            </section>
+
+            <details class="tarjeta desplegable" id="verif-mas-control" style="margin-bottom: 16px;">
+                <summary class="tarjeta-titulo"><span>Comunicación y control</span><span class="chip">Opcional</span></summary>
+                <div class="form-row">
+                    <div class="campo">
+                        <label for="verif-tecnologia" class="field-label">Tecnología</label>
+                        <select id="verif-tecnologia" class="form-control">
+                            <option value="">—</option>
+                            <option value="LTE">4G / LTE</option>
+                            <option value="3G">3G</option>
+                            <option value="2G">2G</option>
+                            <option value="SATELITAL">Satelital</option>
+                            <option value="FIBRA">Fibra óptica</option>
+                            <option value="RADIO">Radio</option>
+                        </select>
+                    </div>
+                    <div class="campo">
+                        <label for="verif-operadora" class="field-label">Operadora</label>
+                        <input type="text" id="verif-operadora" class="form-control" maxlength="30" list="lista-operadoras" autocomplete="off">
+                        <datalist id="lista-operadoras">
+                            <option value="Tigo"></option>
+                            <option value="Personal"></option>
+                            <option value="Claro"></option>
+                            <option value="Copaco"></option>
+                        </datalist>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="campo">
+                        <label for="verif-senal" class="field-label">Señal (dBm)</label>
+                        <input type="number" id="verif-senal" class="form-control" inputmode="numeric" placeholder="Ej: -85">
+                    </div>
+                    <div class="campo">
+                        <label for="verif-firmware" class="field-label">Firmware</label>
+                        <input type="text" id="verif-firmware" class="form-control" maxlength="30" autocomplete="off" placeholder="Ej: 2.4.1">
+                    </div>
+                </div>
+                <div class="ayuda" style="margin: -4px 0 12px;">La señal la muestra el módem o el control: de -50 (excelente) a -110 (casi sin señal).</div>
+                <div class="form-row">
+                    <div class="campo">
+                        <label for="verif-contador" class="field-label">Contador de operaciones</label>
+                        <input type="number" id="verif-contador" class="form-control" inputmode="numeric" placeholder="Ej: 412">
+                    </div>
+                    <div class="campo">
+                        <label for="verif-desgaste" class="field-label">Desgaste (%)</label>
+                        <input type="number" id="verif-desgaste" class="form-control" inputmode="decimal" placeholder="Ej: 12">
+                    </div>
+                </div>
+                <div class="ayuda" style="margin: -4px 0 12px;">El desgaste de contactos lo informa el control de los reconectadores.</div>
+                <div class="campo" style="margin-bottom: 0;">
+                    <span class="field-label">Foto del panel del control</span>
+                    <input type="file" id="verif-foto-control" accept="image/*" capture="environment" hidden>
+                    <label for="verif-foto-control" class="photo-drop">
+                        <i class="fa-solid fa-camera" aria-hidden="true"></i> Pantalla o indicadores del control
+                    </label>
+                    <img id="preview-foto-control" class="photo-preview" alt="Vista previa del panel del control">
+                </div>
+            </details>
+
+            <section class="tarjeta" style="margin-bottom: 16px;">
+                <div class="tarjeta-titulo">
+                    <span>Inspección visual</span>
+                    <span class="chip" id="etc-insp-cuenta">Sin lista</span>
+                </div>
+                <p class="ayuda" style="margin: 0 0 8px;">Lo que no se pudo ver, dejalo sin marcar. Las fallas de comunicación y del gabinete se marcan abajo, en «Tipos de falla».</p>
+                <div id="etc-inspeccion"></div>
             </section>
 
             <div class="form-group">
@@ -402,7 +480,7 @@
                 </div>
             </section>
 
-                        <button type="submit" class="btn-submit" id="btn-guardar-verif">Guardar verificación</button>
+            <button type="submit" class="btn-submit" id="btn-guardar-verif">Guardar verificación</button>
             <div id="verif-status" class="form-status"></div>
         </form>
     </div>
@@ -497,7 +575,7 @@
             </div>
             <div class="pasos-tabs" role="tablist" aria-label="Pasos">
                 <button type="button" class="paso-tab" data-ir-paso="0" role="tab"><span class="paso-barra"></span><span>1. Datos</span></button>
-                <button type="button" class="paso-tab" data-ir-paso="1" role="tab"><span class="paso-barra"></span><span>2. Fotos</span></button>
+                <button type="button" class="paso-tab" data-ir-paso="1" role="tab"><span class="paso-barra"></span><span>2. Inspec.</span></button>
                 <button type="button" class="paso-tab" data-ir-paso="2" role="tab"><span class="paso-barra"></span><span>3. Equipos</span></button>
                 <button type="button" class="paso-tab" data-ir-paso="3" role="tab"><span class="paso-barra"></span><span>4. Medic.</span></button>
                 <button type="button" class="paso-tab" data-ir-paso="4" role="tab"><span class="paso-barra"></span><span>5. Reclamo</span></button>
@@ -577,6 +655,10 @@
                         <label for="reg-config-obs" class="field-label">Configuración observada</label>
                         <input type="text" id="reg-config-obs" class="form-control" placeholder="Ej: sobre base de metal">
                     </div>
+                    <div class="campo" style="margin: 12px 0 0;">
+                        <label for="reg-orden-trabajo" class="field-label">N.º de orden de trabajo</label>
+                        <input type="text" id="reg-orden-trabajo" class="form-control" maxlength="50" autocomplete="off" placeholder="Si tiene. Ej: OT-2026-0153">
+                    </div>
                 </section>
 
                 <section class="tarjeta">
@@ -638,6 +720,14 @@
                     <p class="ayuda">Tocá una foto para repetirla.</p>
                 </section>
                 <section class="tarjeta">
+                    <div class="tarjeta-titulo">
+                        <span>Inspección visual</span>
+                        <span class="chip" id="reg-insp-cuenta">Sin lista</span>
+                    </div>
+                    <p class="ayuda" style="margin: 0 0 8px;">Lo que no se pudo ver, dejalo sin marcar. Si algo no está bien, contá qué se encontró.</p>
+                    <div id="reg-inspeccion"></div>
+                </section>
+                <section class="tarjeta">
                     <label for="reg-observaciones" class="field-label">Observaciones generales</label>
                     <textarea id="reg-observaciones" class="form-control" rows="4" maxlength="500" placeholder="Estado de la base, maleza, óxido, etc."></textarea>
                     <div class="ayuda" style="text-align: right;" id="reg-obs-cuenta">0 / 500</div>
@@ -694,6 +784,27 @@
                             <label for="reg-temporizacion" class="field-label">Tiempo (s)</label>
                             <input type="number" id="reg-temporizacion" class="form-control" inputmode="numeric" step="1" min="1" max="600" placeholder="Ej: 45">
                         </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="campo">
+                            <label for="reg-tension-salida" class="field-label">Tensión de salida (V)</label>
+                            <input type="number" id="reg-tension-salida" class="form-control" inputmode="decimal" placeholder="Ej: 121,5">
+                        </div>
+                        <div class="campo">
+                            <label for="reg-corriente" class="field-label">Corriente de carga (A)</label>
+                            <input type="number" id="reg-corriente" class="form-control" inputmode="decimal" placeholder="Ej: 85">
+                        </div>
+                    </div>
+                    <div class="ayuda" style="margin: -4px 0 12px;">Lo que muestra el control ahora (tensión en la base de 120 V).</div>
+                    <div class="campo" style="margin-bottom: 0;">
+                        <span class="field-label">Prueba funcional</span>
+                        <div class="segmented" data-for="reg-prueba-funcional"></div>
+                        <select id="reg-prueba-funcional" hidden>
+                            <option value="OK" data-color="#047857">Respondió</option>
+                            <option value="FALLA" data-color="#b91c1c">No respondió</option>
+                            <option value="NO_REALIZADA" selected>No se hizo</option>
+                        </select>
+                        <div class="ayuda">En manual, subir y bajar un paso y volver a automático.</div>
                     </div>
                 </section>
             </div>
@@ -870,6 +981,30 @@
     <div id="modal-pat" class="modal-overlay" role="dialog" aria-labelledby="titulo-pat">
         <div class="modal-card form">
             <h3 id="titulo-pat">Agregar ensayo PAT</h3>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="pat-tierra">Tierra medida</label>
+                    <select id="pat-tierra" class="form-control">
+                        <option value="">—</option>
+                        <option value="TANQUE">Tanque del regulador</option>
+                        <option value="DESCARGADORES">Descargadores</option>
+                        <option value="CONTROL">Gabinete de control</option>
+                        <option value="NEUTRO">Neutro</option>
+                        <option value="MALLA">Malla del sitio</option>
+                        <option value="OTRA">Otra</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="pat-desconectada">¿Desconectada al medir?</label>
+                    <select id="pat-desconectada" class="form-control">
+                        <option value="">Sin dato</option>
+                        <option value="true">Sí</option>
+                        <option value="false">No</option>
+                    </select>
+                </div>
+            </div>
+            <p class="ayuda" style="margin: -8px 0 12px;">Con el método de caída de potencial, la tierra se mide desconectada del sistema: si no, el valor sale más bajo.</p>
 
             <div class="form-row">
                 <div class="form-group">
@@ -1089,6 +1224,6 @@
     <script src="/static/vendor/leaflet-1.9.4/leaflet.js"></script>
     <script src="/static/vendor/markercluster-1.5.3/leaflet.markercluster.js"></script>
     <!-- Nuestro JS -->
-    <script type="module" src="/static/js/app.js?v=143"></script>
+    <script type="module" src="/static/js/app.js?v=144"></script>
 </body>
 </html>

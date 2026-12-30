@@ -23,6 +23,7 @@ from .models import (
     TipoFallaETC, Verificacion, VerificacionETC,
     PuntoInspeccionTermografia, MedicionTermografia,
     EnsayoPAT, LecturaPAT, LecturaUnidad, Reclamo, HistorialReclamo,
+    ItemInspeccion, RespuestaInspeccion,
 )
 
 
@@ -88,6 +89,52 @@ class TipoFallaETCAdmin(admin.ModelAdmin):
     ordering = ('numero',)
 
 
+@admin.register(ItemInspeccion)
+class ItemInspeccionAdmin(admin.ModelAdmin):
+    """Lista de chequeo de la app: se ajusta al manual sin tocar código."""
+    list_display = ('codigo', 'tipo_equipo', 'grupo', 'descripcion', 'orden', 'activo')
+    list_editable = ('orden', 'activo')
+    list_filter = ('tipo_equipo', 'grupo', 'activo')
+    search_fields = ('codigo', 'descripcion', 'grupo')
+
+    def has_delete_permission(self, request, obj=None):
+        # Un ítem ya respondido no se borra (perdería el historial): se desactiva
+        if obj is not None and obj.respuestas.exists():
+            return False
+        return super().has_delete_permission(request, obj)
+
+
+class RespuestaInspeccionInline(InmutableSalvoAdminEAM, admin.TabularInline):
+    model = RespuestaInspeccion
+    extra = 0
+    fields = ('grupo', 'item', 'resultado_badge', 'observacion')
+    readonly_fields = ('grupo', 'resultado_badge')
+    can_delete = False
+    verbose_name_plural = 'Inspección visual'
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('item')
+
+    @admin.display(description='Grupo')
+    def grupo(self, obj):
+        return obj.item.grupo if obj.pk else ''
+
+    @admin.display(description='Resultado')
+    def resultado_badge(self, obj):
+        if not obj.pk:
+            return ''
+        estado = {'CONFORME': 'normal', 'NO_CONFORME': 'critico'}.get(obj.resultado, 'fuera_servicio')
+        return etiqueta(estado, obj.get_resultado_display(), 'sitio')
+
+
+class InspeccionRegulador(RespuestaInspeccionInline):
+    fk_name = 'verificacion'
+
+
+class InspeccionETC(RespuestaInspeccionInline):
+    fk_name = 'verificacion_etc'
+
+
 class MedicionTermografiaInline(InmutableSalvoAdminEAM, admin.TabularInline):
     model = MedicionTermografia
     extra = 0
@@ -99,7 +146,7 @@ class MedicionTermografiaInline(InmutableSalvoAdminEAM, admin.TabularInline):
 class EnsayoPATInline(InmutableSalvoAdminEAM, admin.TabularInline):
     model = EnsayoPAT
     extra = 0
-    fields = ('id_ensayo', 'fecha_ensayo', 'metodo_pat', 'resultado')
+    fields = ('id_ensayo', 'fecha_ensayo', 'tierra_medida', 'metodo_pat', 'resultado')
     readonly_fields = ('id_ensayo',)
     can_delete = False
     show_change_link = True  # las lecturas se ven dentro del ensayo
@@ -139,6 +186,7 @@ class VerificacionAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISM
     list_display = ('id_verificacion', 'sitio', 'fecha_verificacion', 'responsable',
                     'estado', 'requiere_reclamo', 'informe')
     list_filter = ('estado_sitio', 'estado_componente', 'ajustes_control', 'lecturas_unidades__modo_control',
+                   'prueba_funcional', 'inspeccion__resultado',
                    'requiere_reclamo', 'agencia_responsable', 'responsable',
                    'tipo_banco_verificado', 'tipo_control_verificado')
     list_select_related = ('sitio', 'componente', 'responsable')
@@ -146,18 +194,18 @@ class VerificacionAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISM
                      'responsable__nombre_completo')
     date_hierarchy = 'fecha_verificacion'
     list_per_page = 25
-    inlines = [LecturaUnidadInline, MedicionTermografiaInline, EnsayoPATInline]
+    inlines = [InspeccionRegulador, LecturaUnidadInline, MedicionTermografiaInline, EnsayoPATInline]
     readonly_fields = ('synced_at', 'boton_pdf', 'fotos', 'distancia_gps', 'agencia_responsable')
     fieldsets = (
         ('Identificación', {'fields': ('id_verificacion', 'sitio', 'componente', 'fecha_verificacion',
-                                       'responsable', 'agencia_responsable', 'boton_pdf')}),
+                                       'responsable', 'agencia_responsable', 'nro_orden_trabajo', 'boton_pdf')}),
         ('Estado del sitio', {'fields': ('estado_sitio', 'tipo_control_verificado', 'tipo_banco_verificado',
                                          'valla_perimetral', 'es_hibrido', 'configuracion_observada',
                                          'observaciones_control_unico', 'observaciones')}),
         ('Regulador y control', {'fields': ('estado_componente', 'observaciones_componente',
                                             'estado_control', 'observaciones_control')}),
-        ('Ajustes del control', {'fields': ('ajustes_control', 'tension_referencia_v',
-                                            'ancho_banda_v', 'temporizacion_s')}),
+        ('Control', {'fields': ('ajustes_control', 'tension_referencia_v', 'ancho_banda_v', 'temporizacion_s',
+                                'tension_salida_v', 'corriente_carga_a', 'prueba_funcional')}),
         ('Fotos', {'fields': ('fotos', 'foto_frontal', 'foto_entorno', 'foto_control_unico')}),
         ('Ubicación GPS', {'fields': ('distancia_gps', 'ubicacion_coincide', 'ubicacion_capturada'),
                            'description': 'Con GPS, «ubicación coincide» lo calcula el servidor según la distancia.'}),
@@ -194,22 +242,26 @@ class VerificacionAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISM
 class VerificacionETCAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISModelAdmin):
     list_display = ('id_verificacion', 'equipo_etc', 'fecha_verificacion', 'responsable',
                     'resultado', 'informe')
-    list_filter = ('tiene_inconveniente', 'modo_operacion', 'resultado_telemando', 'requiere_reclamo',
+    list_filter = ('tiene_inconveniente', 'modo_operacion', 'resultado_telemando', 'tecnologia_com',
+                   'inspeccion__resultado', 'requiere_reclamo',
                    'agencia_responsable', 'responsable')
     list_select_related = ('equipo_etc', 'responsable')
     search_fields = ('id_verificacion', 'equipo_etc__nro_equipo', 'responsable__nombre_completo')
     date_hierarchy = 'fecha_verificacion'
     list_per_page = 25
+    inlines = [InspeccionETC]
     readonly_fields = ('synced_at', 'boton_pdf', 'vista_foto', 'distancia_gps', 'agencia_responsable')
     fieldsets = (
         ('Identificación', {'fields': ('id_verificacion', 'equipo_etc', 'fecha_verificacion',
-                                       'responsable', 'agencia_responsable', 'boton_pdf')}),
+                                       'responsable', 'agencia_responsable', 'nro_orden_trabajo', 'boton_pdf')}),
         ('Resultado', {'fields': ('tiene_inconveniente', 'fallas', 'observaciones',
                                   'requiere_reclamo', 'prioridad')}),
         ('Estado operativo y telemando', {'fields': ('modo_operacion', 'recierre', 'prueba_telemando',
                                                      'resultado_telemando', 'operador_cod',
-                                                     'tension_bateria_v')}),
-        ('Foto', {'fields': ('vista_foto', 'foto')}),
+                                                     'tension_bateria_v', 'tension_auxiliar_v')}),
+        ('Comunicaciones y control', {'fields': ('tecnologia_com', 'operadora', 'senal_dbm', 'version_firmware',
+                                                 'contador_operaciones', 'desgaste_contactos_pct')}),
+        ('Fotos', {'fields': ('vista_foto', 'foto', 'foto_control')}),
         ('Ubicación GPS', {'fields': ('distancia_gps', 'ubicacion_coincide', 'ubicacion_capturada'),
                            'description': 'Con GPS, «ubicación coincide» lo calcula el servidor según la distancia.'}),
         ('Registro', {'fields': ('client_uuid', 'synced_at')}),
@@ -230,9 +282,9 @@ class VerificacionETCAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, G
         return insignia_distancia(obj.distancia_equipo_m, obj.ubicacion_capturada, obj.precision_gps_m,
                                   'Sin GPS (ubicación declarada por el técnico)')
 
-    @admin.display(description='Foto de campo')
+    @admin.display(description='Fotos de campo')
     def vista_foto(self, obj):
-        return galeria(('Equipo', obj.foto))
+        return galeria(('Equipo', obj.foto), ('Panel del control', obj.foto_control))
 
     @admin.display(description='Informe')
     def boton_pdf(self, obj):
@@ -267,8 +319,9 @@ class LecturaPATInline(InmutableSalvoAdminEAM, admin.TabularInline):
 @admin.register(EnsayoPAT)
 class EnsayoPATAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, admin.ModelAdmin):
     prefijo_alcance = 'verificacion__'
-    list_display = ('id_ensayo', 'componente', 'fecha_ensayo', 'metodo_pat', 'resultado', 'condicion_suelo')
-    list_filter = ('resultado', 'condicion_suelo', 'metodo_pat')
+    list_display = ('id_ensayo', 'componente', 'fecha_ensayo', 'tierra_medida', 'metodo_pat', 'resultado',
+                    'condicion_suelo')
+    list_filter = ('resultado', 'tierra_medida', 'condicion_suelo', 'metodo_pat')
     search_fields = ('id_ensayo', 'componente__id_componente')
     date_hierarchy = 'fecha_ensayo'
     inlines = [LecturaPATInline]

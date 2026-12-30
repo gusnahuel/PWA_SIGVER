@@ -6,8 +6,8 @@
  * cada visita. La lista de unidades la avisa elementos.js con el evento
  * 'sigver:unidades' (incluye las agregadas en esta misma verificación).
  */
-import { escapeHtml } from './util.js?v=143';
-import { leerNumero, limpiarErrores, marcarError } from './ui.js?v=143';
+import { escapeHtml } from './util.js?v=144';
+import { leerNumero, limpiarErrores, marcarError } from './ui.js?v=144';
 
 const TAP_MAXIMO = 16;
 const CONTADOR = { etiqueta: 'El contador', min: 0, max: 99999999, entero: true };
@@ -15,6 +15,8 @@ const AJUSTES = {
     'reg-tension-ref': { etiqueta: 'La tensión de referencia', min: 90, max: 140, unidad: 'V', decimales: 1 },
     'reg-ancho-banda': { etiqueta: 'El ancho de banda', min: 0.5, max: 10, unidad: 'V', decimales: 1 },
     'reg-temporizacion': { etiqueta: 'La temporización', min: 1, max: 600, unidad: 's', entero: true },
+    'reg-tension-salida': { etiqueta: 'La tensión de salida', min: 90, max: 140, unidad: 'V', decimales: 1 },
+    'reg-corriente': { etiqueta: 'La corriente de carga', min: 0, max: 5000, unidad: 'A', decimales: 1 },
 };
 
 let unidades = [];      // [{ id, nombre, ultimo_contador }]
@@ -211,10 +213,15 @@ export function obtenerLecturas() {
 }
 
 /** Ajustes del control, o null si alguno está fuera de rango (ya marcado). */
+// Ajustes, lo que muestra el control y la prueba funcional (null si un número no entra: ya quedó marcado)
 export function obtenerAjustesControl() {
-    const datos = { ajustes_control: document.getElementById('reg-ajustes').value };
+    const datos = {
+        ajustes_control: document.getElementById('reg-ajustes').value,
+        prueba_funcional: document.getElementById('reg-prueba-funcional').value,
+    };
     const nombres = { 'reg-tension-ref': 'tension_referencia_v', 'reg-ancho-banda': 'ancho_banda_v',
-        'reg-temporizacion': 'temporizacion_s' };
+        'reg-temporizacion': 'temporizacion_s', 'reg-tension-salida': 'tension_salida_v',
+        'reg-corriente': 'corriente_carga_a' };
     for (const [id, limites] of Object.entries(AJUSTES)) {
         const campo = document.getElementById(id);
         limpiarErrores(campo.closest('.campo'));

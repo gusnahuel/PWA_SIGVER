@@ -269,6 +269,15 @@
                 <span class="val">{{ verificacion.get_prueba_telemando_display|default:"—" }}{% if verificacion.resultado_telemando %} · {{ verificacion.get_resultado_telemando_display|lower }}{% endif %}</span></div>
             <div class="dato"><span class="etq">Batería</span>
                 <span class="val">{% if verificacion.tension_bateria_v is not None %}{{ verificacion.tension_bateria_v }} V{% else %}—{% endif %}</span></div>
+            <div class="dato"><span class="etq">Tensión auxiliar</span><span class="val">{% if verificacion.tension_auxiliar_v is not None %}{{ verificacion.tension_auxiliar_v }} V{% else %}—{% endif %}</span></div>
+            <div class="dato"><span class="etq">Comunicación</span>
+                <span class="val">{{ verificacion.get_tecnologia_com_display|default:"—" }}{% if verificacion.operadora %} · {{ verificacion.operadora }}{% endif %}{% if verificacion.senal_dbm is not None %} · {{ verificacion.senal_dbm }} dBm{% endif %}</span></div>
+            <div class="dato"><span class="etq">Firmware</span><span class="val">{{ verificacion.version_firmware|default:"—" }}</span></div>
+            <div class="dato"><span class="etq">Contador · desgaste</span>
+                <span class="val">{{ verificacion.contador_operaciones|default_if_none:"—" }} · {% if verificacion.desgaste_contactos_pct is not None %}{{ verificacion.desgaste_contactos_pct }} %{% else %}—{% endif %}</span></div>
+            {% if verificacion.nro_orden_trabajo %}
+            <div class="dato"><span class="etq">Orden de trabajo</span><span class="val">{{ verificacion.nro_orden_trabajo }}</span></div>
+            {% endif %}
             {% if verificacion.operador_cod %}
             <div class="dato completo"><span class="etq">Confirmó desde el COD</span><span class="val">{{ verificacion.operador_cod }}</span></div>
             {% endif %}
@@ -300,6 +309,12 @@
             <div class="dato"><span class="etq">Ajustes del control</span><span class="val">{{ verificacion.get_ajustes_control_display|default:"—" }}</span></div>
             <div class="dato"><span class="etq">Referencia · banda · tiempo</span>
                 <span class="val">{% if verificacion.tension_referencia_v is not None %}{{ verificacion.tension_referencia_v }} V{% else %}—{% endif %} · {% if verificacion.ancho_banda_v is not None %}{{ verificacion.ancho_banda_v }} V{% else %}—{% endif %} · {% if verificacion.temporizacion_s is not None %}{{ verificacion.temporizacion_s }} s{% else %}—{% endif %}</span></div>
+            <div class="dato"><span class="etq">Salida · carga</span>
+                <span class="val">{% if verificacion.tension_salida_v is not None %}{{ verificacion.tension_salida_v }} V{% else %}—{% endif %} · {% if verificacion.corriente_carga_a is not None %}{{ verificacion.corriente_carga_a }} A{% else %}—{% endif %}</span></div>
+            <div class="dato"><span class="etq">Prueba funcional</span><span class="val">{% if verificacion.prueba_funcional == 'FALLA' %}<span class="insignia peligro">No respondió</span>{% else %}{{ verificacion.get_prueba_funcional_display|default:"—" }}{% endif %}</span></div>
+            {% if verificacion.nro_orden_trabajo %}
+            <div class="dato"><span class="etq">Orden de trabajo</span><span class="val">{{ verificacion.nro_orden_trabajo }}</span></div>
+            {% endif %}
             <div class="dato"><span class="etq">Reclamo</span>
                 <span class="val">{% if verificacion.requiere_reclamo %}Sí · prioridad {{ verificacion.get_prioridad_display|lower }}{% else %}No{% endif %}</span></div>
             {% if verificacion.configuracion_observada %}
@@ -315,6 +330,27 @@
             <div class="dato completo"><span class="etq">Observaciones del control único</span><p class="val texto-libre">{{ verificacion.observaciones_control_unico }}</p></div>
             {% endif %}
         </div>
+    {% endif %}
+
+    {% if inspeccion %}
+    <h3>Inspección visual</h3>
+    <p class="nota">{{ resumen_inspeccion }}</p>
+    <table>
+        <thead><tr><th style="width: 16mm;">Ítem</th><th>Verificación</th><th style="width: 24mm;">Resultado</th></tr></thead>
+        <tbody>
+        {% regroup inspeccion by item.grupo as grupos %}
+        {% for g in grupos %}
+            <tr><td colspan="3"><b>{{ g.grouper }}</b></td></tr>
+            {% for r in g.list %}
+            <tr>
+                <td>{{ r.item.codigo }}</td>
+                <td>{{ r.item.descripcion }}{% if r.observacion %}<br><i>{{ r.observacion }}</i>{% endif %}</td>
+                <td><span class="insignia {% if r.resultado == 'CONFORME' %}ok{% elif r.resultado == 'NO_CONFORME' %}peligro{% else %}neutro{% endif %}">{{ r.get_resultado_display }}</span></td>
+            </tr>
+            {% endfor %}
+        {% endfor %}
+        </tbody>
+    </table>
     {% endif %}
 
     <h3>Observaciones</h3>
@@ -390,8 +426,9 @@
 
     {% for e in ensayos %}
     <div class="mantener">
-        <h3>Puesta a tierra · ensayo {{ forloop.counter }}</h3>
+        <h3>Puesta a tierra · ensayo {{ forloop.counter }}{% if e.tierra_medida %} · {{ e.get_tierra_medida_display|lower }}{% endif %}</h3>
         <div class="datos">
+            <div class="dato"><span class="etq">Desconectada al medir</span><span class="val">{{ e.desconectada|yesno:"Sí,No,Sin dato" }}</span></div>
             <div class="dato"><span class="etq">Resultado</span>
                 <span class="val">{% if e.resultado %}<span class="insignia {% if e.resultado == 'CONFORME' %}ok{% elif e.resultado == 'NO_CONFORME' %}peligro{% else %}neutro{% endif %}">{{ e.get_resultado_display }}</span>{% else %}—{% endif %}</span></div>
             <div class="dato"><span class="etq">Método</span><span class="val">{{ e.metodo_pat|default:"—" }}</span></div>

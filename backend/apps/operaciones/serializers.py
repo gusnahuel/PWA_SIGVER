@@ -15,8 +15,8 @@ from apps.inventario.models import ElementoEquipo, EquipoETC, Personal, Sitio
 from apps.usuarios.permisos import filtrar_personal_por_rol
 from . import estado_red, geo, reclamos
 from .models import (
-    EnsayoPAT, HistorialReclamo, LecturaPAT, LecturaUnidad, MedicionTermografia, PuntoInspeccionTermografia,
-    Reclamo, TipoFallaETC, Verificacion, VerificacionETC,
+    EnsayoPAT, HistorialReclamo, ItemInspeccion, LecturaPAT, LecturaUnidad, MedicionTermografia,
+    PuntoInspeccionTermografia, Reclamo, RespuestaInspeccion, TipoFallaETC, Verificacion, VerificacionETC,
 )
 
 VALORES_NULOS = ('', 'null', 'undefined', 'None')
@@ -83,6 +83,67 @@ class ResponsableDesdeUsuarioMixin:
             })
         attrs['agencia_responsable'] = attrs['responsable'].agencia
         return attrs
+
+
+def datos_multipart(serializer, data, campos_json=(), listas=()):
+    """
+    La PWA envía multipart/form-data (por las fotos) con los datos anidados como
+    texto JSON. DRF ignora en silencio las listas anidadas en un QueryDict:
+    se pasa a un dict normal (conservando las `listas` con valores repetidos,
+    como las fallas) y se decodifican los `campos_json`.
+    Un número que el técnico dejó vacío llega como '': con el QueryDict DRF lo
+    toma como «sin dato», con el dict no (rechazaría la verificación entera,
+    también las que esperan en la cola sin señal). Se hace lo mismo acá.
+    """
+    if hasattr(data, 'getlist'):
+        data = {key: (data.getlist(key) if key in listas else data.get(key)) for key in data.keys()}
+        for nombre, campo in serializer.fields.items():
+            if data.get(nombre) == '' and campo.allow_null and not getattr(campo, 'allow_blank', False):
+                data[nombre] = None
+    else:
+        data = dict(data)
+    for campo in campos_json:
+        valor = data.get(campo)
+        if isinstance(valor, str):
+            try:
+                data[campo] = json.loads(valor) if valor.strip() else []
+            except json.JSONDecodeError:
+                raise serializers.ValidationError({campo: 'JSON inválido.'})
+    return data
+
+
+class ItemInspeccionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ItemInspeccion
+        fields = ('id', 'codigo', 'tipo_equipo', 'grupo', 'descripcion', 'orden')
+
+
+class RespuestaInspeccionSerializer(serializers.Serializer):
+    # Se aceptan ítems desactivados: la verificación pudo guardarse sin señal antes del cambio
+    item = serializers.PrimaryKeyRelatedField(queryset=ItemInspeccion.objects.all())
+    resultado = serializers.ChoiceField(choices=RespuestaInspeccion.RESULTADO)
+    observacion = serializers.CharField(max_length=300, required=False, allow_blank=True)
+
+
+class InspeccionMixin:
+    """Lista de chequeo: cada ítem una vez y del tipo de equipo que se verifica."""
+    TIPO_INSPECCION = None        # 'REGULADOR' o 'ETC'
+    CAMPO_INSPECCION = None       # FK de RespuestaInspeccion hacia esta verificación
+
+    def _validar_inspeccion(self, attrs):
+        respuestas = attrs.get('inspeccion') or []
+        items = [r['item'] for r in respuestas]
+        if len({i.pk for i in items}) != len(items):
+            raise serializers.ValidationError({'inspeccion': 'Hay un ítem respondido dos veces.'})
+        ajenos = [i.codigo for i in items if i.tipo_equipo != self.TIPO_INSPECCION]
+        if ajenos:
+            raise serializers.ValidationError({
+                'inspeccion': f'Ítems de otro tipo de equipo: {", ".join(ajenos)}.'})
+
+    def _guardar_inspeccion(self, verificacion, respuestas):
+        RespuestaInspeccion.objects.bulk_create(
+            RespuestaInspeccion(**{self.CAMPO_INSPECCION: verificacion}, **r) for r in respuestas
+        )
 
 
 class DatosDeCampoMixin(serializers.Serializer):
@@ -155,9 +216,13 @@ class DecimalRedondeado(serializers.DecimalField):
         return super().validate_precision(value)
 
 
-class VerificacionETCSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, serializers.ModelSerializer):
+class VerificacionETCSerializer(InspeccionMixin, ResponsableDesdeUsuarioMixin, DatosDeCampoMixin,
+                                serializers.ModelSerializer):
     ubicacion_capturada = GeometryField(read_only=True)
     responsable = ResponsableField()
+    inspeccion = RespuestaInspeccionSerializer(many=True, required=False, write_only=True)
+    TIPO_INSPECCION = 'ETC'
+    CAMPO_INSPECCION = 'verificacion_etc'
     serializer_field_mapping = {
         **serializers.ModelSerializer.serializer_field_mapping,
         models.DecimalField: DecimalRedondeado,   # tensión de la batería
@@ -168,10 +233,14 @@ class VerificacionETCSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin,
         fields = '__all__'
         read_only_fields = ('synced_at', 'agencia_responsable', 'precision_gps_m', 'distancia_equipo_m')
 
+    def to_internal_value(self, data):
+        return super().to_internal_value(datos_multipart(self, data, campos_json=('inspeccion',), listas=('fallas',)))
+
     def validate(self, attrs):
         self._validar_fecha(attrs)
         self._resolver_gps(attrs)
         self._validar_telemando(attrs)
+        self._validar_inspeccion(attrs)
         fallas = attrs.get('fallas') or []
         if fallas or attrs.get('resultado_telemando') == 'FALLA':
             attrs['tiene_inconveniente'] = True   # con fallas o telemando fallido hay inconveniente
@@ -194,8 +263,10 @@ class VerificacionETCSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin,
     @transaction.atomic
     def create(self, validated_data):
         obligatorio = validated_data.pop('_reclamo_obligatorio', None)
+        respuestas = validated_data.pop('inspeccion', [])
         verificacion = super().create(validated_data)
         verificacion._reclamo_obligatorio = obligatorio
+        self._guardar_inspeccion(verificacion, respuestas)
         self._guardar_distancia(verificacion, EquipoETC.objects.filter(pk=verificacion.equipo_etc_id), 'ubicacion')
 
         # Primero el reclamo (nuevo o el que ya estaba abierto) y después el
@@ -251,7 +322,8 @@ class EnsayoPATSerializer(MedicionesSerializer):
     class Meta:
         model = EnsayoPAT
         fields = ('id_ensayo', 'fecha_ensayo', 'metodo_pat', 'equipo_medicion',
-                  'temperatura_ambiente_c', 'condicion_suelo', 'resultado', 'observaciones', 'lecturas')
+                  'temperatura_ambiente_c', 'condicion_suelo', 'tierra_medida', 'desconectada', 'resultado',
+                  'observaciones', 'lecturas')
 
 
 class HistorialReclamoSerializer(serializers.ModelSerializer):
@@ -350,19 +422,23 @@ class LecturaUnidadSerializer(serializers.Serializer):
         return attrs
 
 
-class VerificacionSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, serializers.ModelSerializer):
+class VerificacionSerializer(InspeccionMixin, ResponsableDesdeUsuarioMixin, DatosDeCampoMixin,
+                             serializers.ModelSerializer):
     sitio = serializers.PrimaryKeyRelatedField(queryset=Sitio.objects.all(), required=False)
     responsable = ResponsableField()
     mediciones_termografia = MedicionTermografiaSerializer(many=True, required=False)
     ensayos_pat = EnsayoPATSerializer(many=True, required=False)
     elementos = ElementoEnVerificacionSerializer(many=True, required=False, write_only=True)
     lecturas_unidades = LecturaUnidadSerializer(many=True, required=False, write_only=True)
+    inspeccion = RespuestaInspeccionSerializer(many=True, required=False, write_only=True)
+    TIPO_INSPECCION = 'REGULADOR'
+    CAMPO_INSPECCION = 'verificacion'
     serializer_field_mapping = {
         **serializers.ModelSerializer.serializer_field_mapping,
         models.DecimalField: DecimalRedondeado,   # ajustes del control
     }
 
-    CAMPOS_ANIDADOS = ('mediciones_termografia', 'ensayos_pat', 'elementos', 'lecturas_unidades')
+    CAMPOS_ANIDADOS = ('mediciones_termografia', 'ensayos_pat', 'elementos', 'lecturas_unidades', 'inspeccion')
     FOTOS_ELEMENTO = ('equipo', 'placa', 'control')
 
     class Meta:
@@ -374,24 +450,7 @@ class VerificacionSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, se
     ESTADOS_CON_RECLAMO = {'CRITICO': 'sitio en estado crítico', 'FUERA_SERVICIO': 'sitio fuera de servicio'}
 
     def to_internal_value(self, data):
-        """
-        La PWA envía multipart/form-data (por las fotos) y los datos anidados
-        como texto JSON. DRF ignora en silencio las listas anidadas en un
-        QueryDict, así que las convertimos a un dict normal y decodificamos.
-        """
-        if hasattr(data, 'getlist'):
-            data = {key: data.get(key) for key in data.keys()}
-        else:
-            data = dict(data)
-
-        for campo in self.CAMPOS_ANIDADOS:
-            valor = data.get(campo)
-            if isinstance(valor, str):
-                try:
-                    data[campo] = json.loads(valor) if valor.strip() else []
-                except json.JSONDecodeError:
-                    raise serializers.ValidationError({campo: 'JSON inválido.'})
-        return super().to_internal_value(data)
+        return super().to_internal_value(datos_multipart(self, data, campos_json=self.CAMPOS_ANIDADOS))
 
     def validate(self, attrs):
         if not attrs.get('sitio'):
@@ -408,6 +467,7 @@ class VerificacionSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, se
         self._resolver_gps(attrs)
         self._validar_elementos(attrs)
         self._validar_lecturas(attrs)
+        self._validar_inspeccion(attrs)
         if attrs.get('estado_sitio') in self.ESTADOS_CON_RECLAMO:
             self._exigir_reclamo(attrs, self.ESTADOS_CON_RECLAMO[attrs['estado_sitio']])
         self._normalizar_reclamo(attrs)
@@ -461,6 +521,7 @@ class VerificacionSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, se
         ensayos_data = validated_data.pop('ensayos_pat', [])
         elementos_data = validated_data.pop('elementos', [])
         lecturas_unidades = validated_data.pop('lecturas_unidades', [])
+        respuestas = validated_data.pop('inspeccion', [])
         obligatorio = validated_data.pop('_reclamo_obligatorio', None)
 
         verificacion = super().create(validated_data)
@@ -497,6 +558,7 @@ class VerificacionSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, se
             LecturaUnidad(verificacion=verificacion, elemento_id=lectura.pop('elemento'), **lectura)
             for lectura in lecturas_unidades
         )
+        self._guardar_inspeccion(verificacion, respuestas)
 
         if verificacion.requiere_reclamo:
             reclamos.registrar_falla(self.context['request'].user, verificacion)

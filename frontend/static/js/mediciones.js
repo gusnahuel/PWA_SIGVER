@@ -2,11 +2,11 @@
  * SIGVER - Mediciones del formulario de reguladores (paso 4):
  * termografías y ensayos de puesta a tierra (PAT), con alta, edición y borrado.
  */
-import { fetchConToken } from './api.js?v=143';
-import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=143';
+import { fetchConToken } from './api.js?v=144';
+import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=144';
 import {
     abrirModal, cerrarModal, confirmar, leerNumero, limpiarErrores, marcarError, registrarAcciones, showToast,
-} from './ui.js?v=143';
+} from './ui.js?v=144';
 
 // Límites de cada valor: los de la base de datos (2 decimales) más los físicos
 // (una distancia, corriente o resistencia no es negativa). Si un valor no entra,
@@ -71,6 +71,10 @@ const NOMBRE_ELEMENTO = {
     Conector_Descargador_Linea: 'Conector descargador línea',
     Conector_Descargador_Regulador: 'Conector descargador regulador',
     Otros: 'Otros',
+};
+const NOMBRE_TIERRA = {
+    TANQUE: 'Tanque', DESCARGADORES: 'Descargadores', CONTROL: 'Gabinete de control',
+    NEUTRO: 'Neutro', MALLA: 'Malla', OTRA: 'Otra tierra',
 };
 const NOMBRE_LADO = { Fuente: 'fuente', Carga: 'carga', Comun: 'común' };
 
@@ -251,7 +255,7 @@ function actualizarListaEnsayosPat() {
     document.getElementById('lista-ensayos-pat').innerHTML = ensayosPat.map((e, index) => {
         const valores = e.lecturas.map((l) => l.valor_ohm).filter((v) => typeof v === 'number');
         const minimo = valores.length ? Math.min(...valores) : null;
-        const detalle = [e.metodo_pat, e.condicion_suelo ? `suelo ${String(e.condicion_suelo).toLowerCase()}` : null,
+        const detalle = [NOMBRE_TIERRA[e.tierra_medida], e.metodo_pat, e.condicion_suelo ? `suelo ${String(e.condicion_suelo).toLowerCase()}` : null,
             `${e.lecturas.length} lectura(s)`, e.foto ? 'con foto' : null].filter(Boolean).join(' · ');
         return `
             <div class="medicion-item">
@@ -302,7 +306,8 @@ document.getElementById('btn-add-pat').addEventListener('click', () => {
     indiceEdicionPat = -1;
     lecturasTemporales = [];
     fotoPatTemporal = null;
-    ['pat-metodo', 'pat-equipo', 'pat-temp-amb', 'pat-observaciones', 'pat-lect-dist', 'pat-lect-val'].forEach((id) => {
+    ['pat-metodo', 'pat-equipo', 'pat-temp-amb', 'pat-observaciones', 'pat-lect-dist', 'pat-lect-val',
+        'pat-tierra', 'pat-desconectada'].forEach((id) => {
         document.getElementById(id).value = '';
     });
     elegirTipoLectura('MEDICION');
@@ -368,6 +373,8 @@ document.getElementById('btn-guardar-pat').addEventListener('click', () => {
         equipo_medicion: document.getElementById('pat-equipo').value,
         temperatura_ambiente_c: temperatura,
         condicion_suelo: document.getElementById('pat-suelo').value,
+        tierra_medida: document.getElementById('pat-tierra').value,
+        desconectada: { true: true, false: false }[document.getElementById('pat-desconectada').value] ?? null,
         resultado: document.getElementById('pat-resultado').value,
         observaciones: document.getElementById('pat-observaciones').value.trim(),
         lecturas: [...lecturasTemporales],
@@ -388,6 +395,9 @@ function editarEnsayoPat(index) {
     document.getElementById('pat-equipo').value = ensayo.equipo_medicion;
     document.getElementById('pat-temp-amb').value = ensayo.temperatura_ambiente_c ?? '';
     document.getElementById('pat-suelo').value = ensayo.condicion_suelo;
+    document.getElementById('pat-tierra').value = ensayo.tierra_medida || '';
+    document.getElementById('pat-desconectada').value = ensayo.desconectada === null || ensayo.desconectada === undefined
+        ? '' : String(ensayo.desconectada);
     document.getElementById('pat-resultado').value = ensayo.resultado;
     document.getElementById('pat-observaciones').value = ensayo.observaciones || '';
     elegirTipoLectura('MEDICION');

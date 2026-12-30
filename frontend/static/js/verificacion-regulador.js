@@ -4,23 +4,26 @@
  * mediciones: casi siempre es solo revisar lo cargado; las mediciones cambian en
  * cada visita y son las que deciden el reclamo, por eso van justo antes. Sin señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=143';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=143';
-import { estado } from './estado.js?v=143';
-import { fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=143';
+import { guardarVerificacionOffline } from './db.js?v=144';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=144';
+import { estado } from './estado.js?v=144';
+import { fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=144';
 import {
     agregarElementos, agregarEnsayosPat, comprimirImagen, escapeHtml, generarIdLocal, generarUUID, nivelTermografico,
-} from './util.js?v=143';
+} from './util.js?v=144';
 import {
     abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio,
     marcarPanelGuardado, pedirCierrePanel, protegerPanel, registrarAcciones, repintarSegmentados, showToast,
-} from './ui.js?v=143';
-import { actualizarContadorPendientes } from './sync.js?v=143';
-import { obtenerEnsayosPat, obtenerTermografias, reiniciarMediciones } from './mediciones.js?v=143';
-import { cargarElementos, elementosComoGuardados, estadoElementos, obtenerElementosParaEnviar } from './elementos.js?v=143';
+} from './ui.js?v=144';
+import { actualizarContadorPendientes } from './sync.js?v=144';
+import { obtenerEnsayosPat, obtenerTermografias, reiniciarMediciones } from './mediciones.js?v=144';
+import { cargarElementos, elementosComoGuardados, estadoElementos, obtenerElementosParaEnviar } from './elementos.js?v=144';
 import {
     estadoLecturas, hayLecturas, obtenerAjustesControl, obtenerLecturas, reiniciarLecturas,
-} from './lecturas.js?v=143';
+} from './lecturas.js?v=144';
+import { crearInspeccion } from './inspeccion.js?v=144';
+
+const inspeccion = crearInspeccion({ contenedorId: 'reg-inspeccion', cuentaId: 'reg-insp-cuenta', tipo: 'REGULADOR' });
 
 const TOTAL_PASOS = 5;
 const FOTOS_REGULADOR = ['reg-foto-frontal', 'reg-foto-entorno', 'reg-foto-control'];
@@ -40,6 +43,7 @@ export function abrirFormularioRegulador(componenteId, codSitio) {
     limpiarFotosRegulador();
     reiniciarMediciones();
     reiniciarLecturas();
+    inspeccion.reiniciar();
     cargarElementos(sitio);
     document.getElementById('reg-status').textContent = '';
     document.getElementById('reg-req-reclamo').checked = false;
@@ -58,7 +62,7 @@ protegerPanel('sheet-regulador', {
     form: document.getElementById('form-regulador'),
     // Lo que se carga en los modales vive fuera del <form>
     extra: () => obtenerTermografias().length > 0 || obtenerEnsayosPat().length > 0
-        || obtenerElementosParaEnviar().length > 0 || hayLecturas(),
+        || obtenerElementosParaEnviar().length > 0 || hayLecturas() || inspeccion.hayDatos(),
 });
 
 // ==========================================
@@ -189,6 +193,12 @@ function actualizarResumenRegulador() {
         ['Control', document.getElementById('reg-estado-control').value.trim() || 'Sin dato'],
         ['Ubicación coincide', textoSelect('reg-ubicacion-coincide')],
         ['Fotos', `${fotos} de 3`],
+        ['Inspección visual', (() => {
+            const { total, respondidos, noConformes } = inspeccion.estado();
+            if (!total) return 'Sin lista';
+            const texto = `${respondidos} de ${total} ítems`;
+            return noConformes ? `${texto} · ${noConformes} no ${noConformes === 1 ? 'conforme' : 'conformes'}` : texto;
+        })()],
         ['Equipos', (() => {
             const { total, enviar } = estadoElementos();
             if (enviar) return `${enviar === 1 ? '1 unidad' : `${enviar} unidades`} a enviar`;
@@ -201,6 +211,7 @@ function actualizarResumenRegulador() {
             return manuales ? `${texto} · ${manuales} en manual` : texto;
         })()],
         ['Ajustes del control', textoSelect('reg-ajustes')],
+        ['Prueba funcional', textoSelect('reg-prueba-funcional')],
         ['Termografía', termografias.length
             ? `${termografias.length === 1 ? '1 punto' : `${termografias.length} puntos`}${maxDelta !== null ? ` · máx. Δ ${String(maxDelta).replace('.', ',')}° (${nivelMax})` : ''}`
             : 'Sin mediciones'],
@@ -209,6 +220,13 @@ function actualizarResumenRegulador() {
             : 'Sin ensayo'],
     ];
     let html = filas.map(([a, b]) => `<div class="resumen-fila"><span>${a}</span><span style="text-transform: none;">${escapeHtml(b)}</span></div>`).join('');
+    const noConformes = inspeccion.estado().items.filter((i) => i.resultado === 'NO_CONFORME');
+    if (noConformes.length) {
+        html += `<div class="resumen-aviso">No conforme: ${noConformes.map((i) => escapeHtml(i.descripcion)).join('; ')}.</div>`;
+    }
+    if (document.getElementById('reg-prueba-funcional').value === 'FALLA') {
+        html += '<div class="resumen-aviso">El regulador no respondió a la prueba funcional: considerá generar un reclamo.</div>';
+    }
     const { manuales } = estadoLecturas();
     if (manuales) {
         html += `<div class="resumen-aviso">${manuales === 1 ? 'Una unidad quedó' : `${manuales} unidades quedaron`} con el control en manual: el regulador no corrige la tensión solo. Si es a propósito, anotá el motivo.</div>`;
@@ -236,6 +254,13 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
     }
     const valor = (id) => document.getElementById(id).value;
     // Lecturas y ajustes: si hay un error se vuelve al paso 3, donde quedó marcado
+    // Inspección: un «no conforme» sin observación vuelve al paso 2
+    const respuestas = inspeccion.obtener();
+    if (!respuestas) {
+        irAPaso(1);
+        document.querySelector('#form-regulador .paso.activo [aria-invalid="true"]')?.focus();
+        return;
+    }
     const lecturasUnidades = obtenerLecturas();
     const ajustesControl = lecturasUnidades && obtenerAjustesControl();
     if (!lecturasUnidades || !ajustesControl) {
@@ -270,6 +295,7 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
         valla_perimetral: valor('reg-valla') === 'true',
         es_hibrido: valor('reg-hibrido') === 'true',
         configuracion_observada: valor('reg-config-obs'),
+        nro_orden_trabajo: valor('reg-orden-trabajo').trim(),
         estado_sitio: valor('reg-estado-sitio'),
         estado_componente: valor('reg-estado-componente'),
         observaciones_componente: valor('reg-obs-componente').trim(),
@@ -295,6 +321,7 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
     agregarEnsayosPat(formData, ensayos);
     agregarElementos(formData, elementos);
     if (lecturasUnidades.length) formData.append('lecturas_unidades', JSON.stringify(lecturasUnidades));
+    if (respuestas.length) formData.append('inspeccion', JSON.stringify(respuestas));
 
     let guardadoExitoso = false;
     try {
@@ -326,6 +353,7 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
                 if (ensayos.length > 0) payloadOffline.ensayos_pat = ensayos;
                 if (elementos.length > 0) payloadOffline.elementos = elementos;
                 if (lecturasUnidades.length > 0) payloadOffline.lecturas_unidades = lecturasUnidades;
+                if (respuestas.length > 0) payloadOffline.inspeccion = respuestas;
 
                 await guardarVerificacionOffline(payloadOffline);
                 showToast('Guardada en el celular. Se envía sola al recuperar señal.', 'success');

@@ -4,17 +4,17 @@
  * Sin señal, la evidencia (foto, GPS, observaciones) se guarda en la cola del
  * celular y se envía sola, igual que las verificaciones.
  */
-import { estado } from './estado.js?v=143';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=143';
-import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=143';
-import { guardarVerificacionOffline } from './db.js?v=143';
-import { actualizarContadorPendientes, obtenerPendientesPropios } from './sync.js?v=143';   // import circular: solo en funciones
+import { estado } from './estado.js?v=144';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=144';
+import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=144';
+import { guardarVerificacionOffline } from './db.js?v=144';
+import { actualizarContadorPendientes, obtenerPendientesPropios } from './sync.js?v=144';   // import circular: solo en funciones
 import {
     abrirModal, abrirPanel, cerrarMenu, cerrarModal, esEscritorio, marcarNav, menuAbierto, ponerBadge,
     registrarAcciones, showToast,
-} from './ui.js?v=143';
-import { esGestor } from './sesion.js?v=143';
-import { cerrarTarjetaEquipo } from './mapa.js?v=143';
+} from './ui.js?v=144';
+import { esGestor } from './sesion.js?v=144';
+import { cerrarTarjetaEquipo } from './mapa.js?v=144';
 
 const GRUPOS_RECLAMOS = {
     abiertos: ['ABIERTO', 'ASIGNADO'],

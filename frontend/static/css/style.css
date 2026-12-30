@@ -510,6 +510,44 @@ button { cursor: pointer; }
 .lectura-unidad .med-titulo { margin-bottom: 8px; }
 .lectura-unidad .campo { margin-bottom: 10px; }
 
+/* Tarjeta que se abre al tocar el título (datos opcionales) */
+details.desplegable > summary { list-style: none; cursor: pointer; min-height: var(--tap); margin-bottom: 0; }
+details.desplegable > summary::-webkit-details-marker { display: none; }
+details.desplegable > summary::after {
+    content: '\f078'; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 13px;
+    color: var(--text-muted); transition: transform 0.15s;
+}
+details.desplegable[open] > summary { margin-bottom: 12px; }
+details.desplegable[open] > summary::after { transform: rotate(180deg); }
+details.desplegable > summary .chip { margin-left: auto; margin-right: 10px; }
+
+/* Inspección visual: cada ítem con conforme / no conforme / no aplica */
+.insp-grupo { margin-bottom: 14px; }
+.insp-grupo-cab {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 6px; border-bottom: 1px solid var(--border-color);
+}
+.insp-todo {
+    min-height: 40px; padding: 0 10px; border: none; background: none;
+    color: var(--ande-blue); font-weight: 700; font-size: 13px; cursor: pointer;
+}
+.insp-item { padding: 10px 0; border-bottom: 1px solid var(--border-color); }
+.insp-item:last-child { border-bottom: none; }
+.insp-desc { font-size: 14px; color: var(--text-main); margin-bottom: 8px; }
+.insp-opciones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.insp-opcion {
+    min-height: 42px; padding: 0 6px;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    border: 1.5px solid var(--border-color); border-radius: var(--radius-sm);
+    background: var(--surface); color: var(--text-muted);
+    font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer;
+}
+/* Relleno pleno para que se distinga a pleno sol */
+.insp-opcion[data-valor="CONFORME"][aria-checked="true"] { background: var(--success); border-color: var(--success); color: #fff; }
+.insp-opcion[data-valor="NO_CONFORME"][aria-checked="true"] { background: var(--danger); border-color: var(--danger); color: #fff; }
+.insp-opcion[data-valor="NO_APLICA"][aria-checked="true"] { background: var(--neutral); border-color: var(--neutral); color: #fff; }
+.insp-obs { margin-top: 8px; }
+
 .form-group { margin-bottom: 16px; }
 .form-group > label,
 .field-label {

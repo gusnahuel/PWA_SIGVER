@@ -16,22 +16,24 @@
  *   mediciones.js  termografías y ensayos PAT del regulador
  *   elementos.js   equipos del banco (datos de placa) del regulador
  *   lecturas.js    lecturas del control en cada visita (contador, tap, arrastradores, modo)
+ *   inspeccion.js  lista de chequeo de la inspección visual (regulador y ETC)
  *   reclamos.js    lista de reclamos y envío de evidencia
  *   alta-equipo.js alta de ETC y reguladores (solo jefes, desde el celular)
  *   sync.js        cola offline y sincronización automática
  *   actualizaciones.js  service worker y aviso de versión nueva
  */
-import { cerrarMenu, cerrarPaneles, iniciarSegmentados, marcarNav, registrarAcciones, setStatus } from './ui.js?v=143';
-import { haySesion, ocultarLogin, restaurarSesion } from './sesion.js?v=143';
-import { iniciarMapa } from './mapa.js?v=143';
-import { cargarFallas } from './verificacion-etc.js?v=143';
-import { cargarPuntosTermografia } from './mediciones.js?v=143';
-import { iniciarAvisoReclamos } from './reclamos.js?v=143';
-import { cargarAlimentadores } from './alta-equipo.js?v=143';
-import { actualizarContadorPendientes, iniciarSincronizacion, obtenerPendientesPropios } from './sync.js?v=143';
-import { registrarServiceWorker } from './actualizaciones.js?v=143';
-import './busqueda.js?v=143';
-import './verificacion-regulador.js?v=143';
+import { cerrarMenu, cerrarPaneles, iniciarSegmentados, marcarNav, registrarAcciones, setStatus } from './ui.js?v=144';
+import { haySesion, ocultarLogin, restaurarSesion } from './sesion.js?v=144';
+import { iniciarMapa } from './mapa.js?v=144';
+import { cargarFallas } from './verificacion-etc.js?v=144';
+import { cargarPuntosTermografia } from './mediciones.js?v=144';
+import { cargarItemsInspeccion } from './inspeccion.js?v=144';
+import { iniciarAvisoReclamos } from './reclamos.js?v=144';
+import { cargarAlimentadores } from './alta-equipo.js?v=144';
+import { actualizarContadorPendientes, iniciarSincronizacion, obtenerPendientesPropios } from './sync.js?v=144';
+import { registrarServiceWorker } from './actualizaciones.js?v=144';
+import './busqueda.js?v=144';
+import './verificacion-regulador.js?v=144';
 
 registrarAcciones({
     'ir-mapa': () => {
@@ -99,6 +101,7 @@ async function iniciarApp() {
             iniciarMapa(),
             cargarFallas(),             // catálogos para usar sin señal
             cargarPuntosTermografia(),
+            cargarItemsInspeccion(),
             cargarAlimentadores(),      // solo jefes: formulario de alta de equipos
         ]);
         iniciarAvisoReclamos();   // contador de la navegación y aviso de reclamos nuevos

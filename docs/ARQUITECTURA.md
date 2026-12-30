@@ -277,3 +277,33 @@ están fijadas en `backend/ruff.toml`, así cualquier versión revisa lo mismo.
 **Rangos a confirmar con el manual de la ANDE:** referencia de 90 a 140 V (base de
 120 V), ancho de banda de 0,5 a 10 V, temporización de 1 a 600 s, batería de 0 a 60 V
 y tap de ±16 pasos.
+
+### ADR-022: Lista de chequeo de la inspección visual
+**Decisión:**
+- La inspección visual del regulador y del ETC es una lista de ítems con
+  respuesta cerrada: conforme, no conforme o no aplica (`ItemInspeccion` y
+  `RespuestaInspeccion`). Lo que no se pudo ver queda sin responder.
+- Los ítems son un **catálogo** editable desde el admin, como las fallas del ETC.
+  La migración 0020 carga una propuesta inicial, a confirmar con el manual de la ANDE.
+- Un ítem ya respondido no se borra: se desactiva y deja de preguntarse, pero
+  las respuestas anteriores se conservan.
+- Un «no conforme» exige una observación (es lo que lee el supervisor en el acta).
+- Además:
+  - en el regulador: tensión de salida, corriente de carga y prueba funcional;
+  - en el ETC: tensión auxiliar, comunicación (tecnología, operadora y señal),
+    firmware, contador, desgaste de contactos y foto del panel;
+  - en los dos, el número de orden de trabajo;
+  - en el ensayo PAT, qué tierra se midió y si estaba desconectada.
+
+**Razones:**
+- Un texto libre («estado de la base, maleza, óxido») no se puede filtrar ni
+  comparar entre visitas; una respuesta cerrada sí (filtro «No conforme» en el admin).
+- El catálogo se guarda en el celular al abrir la app, como las fallas, y la
+  lista funciona sin señal.
+- En el ETC la lista no repite lo que ya está en las 26 fallas (puerta sin
+  cerradura, sin puesta a tierra, cable umbilical, insectos).
+- El servidor acepta ítems desactivados: la verificación pudo guardarse sin
+  señal antes del cambio en el catálogo.
+- Un número vacío llega como texto vacío en el multipart y se guarda «sin dato».
+  Antes la verificación se rechazaba entera: le pasaba a la del regulador sin
+  temporización.

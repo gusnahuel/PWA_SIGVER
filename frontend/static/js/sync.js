@@ -2,14 +2,14 @@
  * SIGVER - Trabajo sin conexión: cola de verificaciones, altas de equipos y evidencias de reclamos (IndexedDB), contadores
  * de pendientes, estado de la conexión y sincronización automática.
  */
-import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=143';
-import { fetchConTimeout, describirErrorServidor } from './api.js?v=143';
-import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=143';
-import { estado } from './estado.js?v=143';
-import { agregarElementos, agregarEnsayosPat } from './util.js?v=143';
-import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=143';   // import circular: solo al enviar
-import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=143';   // import circular: solo al enviar
-import { haySesion } from './sesion.js?v=143';   // import circular: solo se usa al sincronizar
+import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=144';
+import { fetchConTimeout, describirErrorServidor } from './api.js?v=144';
+import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=144';
+import { estado } from './estado.js?v=144';
+import { agregarElementos, agregarEnsayosPat } from './util.js?v=144';
+import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=144';   // import circular: solo al enviar
+import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=144';   // import circular: solo al enviar
+import { haySesion } from './sesion.js?v=144';   // import circular: solo se usa al sincronizar
 
 let isSyncing = false;
 let cantidadPendientes = 0;
@@ -82,7 +82,8 @@ function armarFormData(payload) {
     const formData = new FormData();
     if (payload.tipo === 'regulador') {
         const excluidos = ['tipo', 'foto_frontal', 'foto_entorno', 'foto_control_unico',
-            'mediciones_termografia', 'ensayos_pat', 'elementos', 'lecturas_unidades', 'estado_sync', 'timestamp_local',
+            'mediciones_termografia', 'ensayos_pat', 'elementos', 'lecturas_unidades', 'inspeccion', 'estado_sync',
+            'timestamp_local',
             'ultimo_error', 'intentos_fallidos', 'responsable', 'propietario'];
         for (const key in payload) {
             if (!excluidos.includes(key) && payload[key] !== null && payload[key] !== undefined) {
@@ -96,6 +97,7 @@ function armarFormData(payload) {
         agregarEnsayosPat(formData, payload.ensayos_pat);
         agregarElementos(formData, payload.elementos);
         if (payload.lecturas_unidades?.length) formData.append('lecturas_unidades', JSON.stringify(payload.lecturas_unidades));
+        if (payload.inspeccion?.length) formData.append('inspeccion', JSON.stringify(payload.inspeccion));
         return { endpoint: '/api/operaciones/verificaciones/', formData };
     }
 
@@ -110,11 +112,14 @@ function armarFormData(payload) {
     if (payload.ubicacion_coincide) formData.append('ubicacion_coincide', payload.ubicacion_coincide);
     // Estado operativo (las verificaciones guardadas con versiones anteriores no lo traen)
     ['modo_operacion', 'recierre', 'prueba_telemando', 'resultado_telemando', 'operador_cod',
-        'tension_bateria_v'].forEach((campo) => {
+        'tension_bateria_v', 'tension_auxiliar_v', 'tecnologia_com', 'operadora', 'senal_dbm', 'version_firmware',
+        'contador_operaciones', 'desgaste_contactos_pct', 'nro_orden_trabajo'].forEach((campo) => {
         if (payload[campo] !== undefined && payload[campo] !== null) formData.append(campo, payload[campo]);
     });
+    if (payload.inspeccion?.length) formData.append('inspeccion', JSON.stringify(payload.inspeccion));
     if (payload.fallas) payload.fallas.forEach((id) => formData.append('fallas', id));
     if (payload.foto) formData.append('foto', payload.foto);
+    if (payload.foto_control) formData.append('foto_control', payload.foto_control);
     ['gps_latitud', 'gps_longitud', 'gps_precision_m'].forEach((campo) => {
         if (payload[campo] !== undefined && payload[campo] !== null) formData.append(campo, payload[campo]);
     });

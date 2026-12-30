@@ -2,16 +2,19 @@
  * SIGVER - Verificación de ETC (equipo telecomandado): formulario simple con
  * foto, fallas y reclamo opcional. Si no hay señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=143';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=143';
-import { estado } from './estado.js?v=143';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=143';
-import { comprimirImagen, generarIdLocal, generarUUID } from './util.js?v=143';
+import { guardarVerificacionOffline } from './db.js?v=144';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=144';
+import { estado } from './estado.js?v=144';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=144';
+import { comprimirImagen, generarIdLocal, generarUUID } from './util.js?v=144';
 import {
     abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio, leerNumero, limpiarErrores,
     marcarError, marcarPanelGuardado, protegerPanel, repintarSegmentados, showToast,
-} from './ui.js?v=143';
-import { actualizarContadorPendientes } from './sync.js?v=143';
+} from './ui.js?v=144';
+import { actualizarContadorPendientes } from './sync.js?v=144';
+import { crearInspeccion } from './inspeccion.js?v=144';
+
+const inspeccion = crearInspeccion({ contenedorId: 'etc-inspeccion', cuentaId: 'etc-insp-cuenta', tipo: 'ETC' });
 
 let equipoSeleccionadoId = null;
 let posicionActual = () => null;   // GPS del formulario abierto (ver gps.js)
@@ -32,6 +35,9 @@ export function abrirFormularioVerificacion(equipoId, nroEquipo) {
     cerrarPopupsMapa();
     document.querySelectorAll('.checkbox-falla').forEach((cb) => { cb.checked = false; });
     document.getElementById('preview-foto').style.display = 'none';
+    document.getElementById('preview-foto-control').style.display = 'none';
+    document.getElementById('verif-mas-control').open = false;
+    inspeccion.reiniciar();
     const equipo = estado.equipos.find((e) => String(e.properties.id ?? e.id) === String(equipoId));
     // Con GPS se sugiere la respuesta (el servidor recalcula y decide); sin GPS vale lo que elija el técnico
     posicionActual = seguirUbicacion('verif', equipo, (posicion, metros) => {
@@ -97,23 +103,27 @@ export async function cargarFallas() {
 // ==========================================
 // Interacción del formulario
 // ==========================================
-document.getElementById('verif-foto').addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    const preview = document.getElementById('preview-foto');
-    if (!file) {
-        preview.style.display = 'none';
-        return;
-    }
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-        preview.src = ev.target.result;
-        preview.style.display = 'block';
-    };
-    reader.readAsDataURL(file);
-});
+function vistaPrevia(inputId, previewId) {
+    document.getElementById(inputId).addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        const preview = document.getElementById(previewId);
+        if (!file) {
+            preview.style.display = 'none';
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+            preview.src = ev.target.result;
+            preview.style.display = 'block';
+        };
+        reader.readAsDataURL(file);
+    });
+}
+vistaPrevia('verif-foto', 'preview-foto');
+vistaPrevia('verif-foto-control', 'preview-foto-control');
 
-// La X (.btn-close) la maneja ui.js: pregunta antes de descartar
-protegerPanel('sheet-verificacion', { form: document.getElementById('form-verificacion') });
+// La X (.btn-close) la maneja ui.js: pregunta antes de descartar (también si marcó la inspección)
+protegerPanel('sheet-verificacion', { form: document.getElementById('form-verificacion'), extra: () => inspeccion.hayDatos() });
 
 document.getElementById('verif-tiene-inconveniente').addEventListener('change', (e) => {
     const conFalla = e.target.value === 'si';
@@ -124,7 +134,13 @@ document.getElementById('verif-tiene-inconveniente').addEventListener('change', 
 // ==========================================
 // Estado operativo y prueba de telemando
 // ==========================================
-const BATERIA = { etiqueta: 'La tensión de la batería', min: 0, max: 60, unidad: 'V', decimales: 1 };
+const LIMITES_ETC = {
+    'verif-bateria': { etiqueta: 'La tensión de la batería', min: 0, max: 60, unidad: 'V', decimales: 1 },
+    'verif-auxiliar': { etiqueta: 'La tensión auxiliar', min: 0, max: 300, unidad: 'V', decimales: 1 },
+    'verif-senal': { etiqueta: 'La señal', min: -140, max: 0, unidad: 'dBm', entero: true },
+    'verif-contador': { etiqueta: 'El contador', min: 0, max: 99999999, entero: true },
+    'verif-desgaste': { etiqueta: 'El desgaste de contactos', min: 0, max: 100, unidad: '%', decimales: 1 },
+};
 
 // Con prueba hecha se pregunta el resultado (sin elegir de antemano) y quién confirmó
 function mostrarTelemando() {
@@ -165,15 +181,34 @@ function leerEstadoOperativo() {
             'Indicá si el equipo respondió a la prueba de telemando.');
         return null;
     }
-    const bateria = leerNumero(document.getElementById('verif-bateria'), BATERIA);
-    if (bateria === undefined) return null;
+    const numeros = {};
+    for (const [id, limites] of Object.entries(LIMITES_ETC)) {
+        const campo = document.getElementById(id);
+        const valor = leerNumero(campo, limites);
+        if (valor === undefined) {
+            // Si el error está en la tarjeta plegada, se abre para que se vea
+            const plegada = campo.closest('details');
+            if (plegada && !plegada.open) { plegada.open = true; campo.focus(); }
+            return null;
+        }
+        numeros[id] = valor === null ? '' : valor;
+    }
+    const texto = (id) => document.getElementById(id).value.trim();
     return {
         modo_operacion: document.getElementById('verif-modo').value,
         recierre: document.getElementById('verif-recierre').value,
         prueba_telemando: prueba,
         resultado_telemando: prueba === 'NO_REALIZADA' ? '' : resultado,
         operador_cod: document.getElementById('verif-operador').value.trim(),
-        tension_bateria_v: bateria === null ? '' : bateria,
+        tension_bateria_v: numeros['verif-bateria'],
+        tension_auxiliar_v: numeros['verif-auxiliar'],
+        tecnologia_com: document.getElementById('verif-tecnologia').value,
+        operadora: texto('verif-operadora'),
+        senal_dbm: numeros['verif-senal'],
+        version_firmware: texto('verif-firmware'),
+        contador_operaciones: numeros['verif-contador'],
+        desgaste_contactos_pct: numeros['verif-desgaste'],
+        nro_orden_trabajo: texto('verif-orden-trabajo'),
     };
 }
 
@@ -190,19 +225,21 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
     const btnGuardar = document.getElementById('btn-guardar-verif');
     const estadoOperativo = leerEstadoOperativo();
     if (!estadoOperativo) return;
+    const respuestas = inspeccion.obtener();
+    if (!respuestas) return;
     const tieneInconveniente = document.getElementById('verif-tiene-inconveniente').value === 'si';
     const observaciones = document.getElementById('verif-observaciones').value;
     const requiereReclamo = document.getElementById('verif-req-reclamo').checked;
     const prioridad = document.getElementById('verif-prioridad').value;
 
     let fotoArchivo = document.getElementById('verif-foto').files[0];
-    if (fotoArchivo) {
-        try {
-            fotoArchivo = await comprimirImagen(fotoArchivo);
-        } catch (err) {
-            showToast(err.message, 'error');   // foto que no se puede abrir: hay que cambiarla
-            return;
-        }
+    let fotoControl = document.getElementById('verif-foto-control').files[0];
+    try {
+        if (fotoArchivo) fotoArchivo = await comprimirImagen(fotoArchivo);
+        if (fotoControl) fotoControl = await comprimirImagen(fotoControl);
+    } catch (err) {
+        showToast(err.message, 'error');   // foto que no se puede abrir: hay que cambiarla
+        return;
     }
 
     const fallasSeleccionadas = Array.from(document.querySelectorAll('.checkbox-falla:checked'))
@@ -225,7 +262,9 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
     const formData = new FormData();
     Object.entries(datos).forEach(([k, v]) => formData.append(k, v));
     fallasSeleccionadas.forEach((idFalla) => formData.append('fallas', idFalla));
+    if (respuestas.length) formData.append('inspeccion', JSON.stringify(respuestas));
     if (fotoArchivo) formData.append('foto', fotoArchivo);
+    if (fotoControl) formData.append('foto_control', fotoControl);
 
     let guardadoExitoso = false;
     try {
@@ -255,7 +294,8 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
         console.warn('Fallo de red o timeout, guardando offline:', err);
         try {
             await guardarVerificacionOffline({
-                ...datos, fallas: fallasSeleccionadas, foto: fotoArchivo, propietario: estado.usuario?.id,
+                ...datos, fallas: fallasSeleccionadas, inspeccion: respuestas, foto: fotoArchivo, foto_control: fotoControl,
+                propietario: estado.usuario?.id,
             });
             // Sin señal, guardar en el celular ES el resultado esperado: se avisa como éxito
             showToast('Guardada en el celular. Se envía sola al recuperar señal.', 'success');

@@ -3,6 +3,7 @@ SIGVER - Vistas de Operaciones
 """
 import base64
 import logging
+from collections import Counter
 from datetime import timedelta
 from io import BytesIO
 
@@ -28,9 +29,10 @@ from apps.usuarios.permisos import (
 )
 from . import geo, reclamos
 from .models import (
-    LecturaUnidad, PuntoInspeccionTermografia, Reclamo, TipoFallaETC, Verificacion, VerificacionETC,
+    ItemInspeccion, LecturaUnidad, PuntoInspeccionTermografia, Reclamo, TipoFallaETC, Verificacion, VerificacionETC,
 )
 from .serializers import (
+    ItemInspeccionSerializer,
     PersonalSerializer, PuntoInspeccionTermografiaSerializer, ReclamoSerializer,
     TipoFallaETCSerializer, VerificacionETCSerializer, VerificacionSerializer,
 )
@@ -123,6 +125,14 @@ class TipoFallaETCViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = TipoFallaETC.objects.filter(activo=True)
     serializer_class = TipoFallaETCSerializer
     permission_classes = [IsAuthenticated]
+
+
+class ItemInspeccionViewSet(viewsets.ReadOnlyModelViewSet):
+    """Lista de chequeo vigente (la app la guarda para usarla sin señal). Sin paginar: son pocos."""
+    queryset = ItemInspeccion.objects.filter(activo=True)
+    serializer_class = ItemInspeccionSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = None
 
 
 class PersonalViewSet(viewsets.ReadOnlyModelViewSet):
@@ -316,6 +326,18 @@ def generar_informe_pdf(request, tipo, id):
                   for n, e in enumerate(contexto['ensayos'], start=1) if e.foto]
     else:
         raise Http404('Tipo de informe desconocido.')
+
+    inspeccion = list(verificacion.inspeccion.select_related('item').order_by('item__orden', 'item__codigo'))
+    cuenta = Counter(r.resultado for r in inspeccion)
+    contexto['inspeccion'] = inspeccion
+    plural = lambda n, uno, varios: f'{n} {uno if n == 1 else varios}'  # noqa: E731
+    contexto['resumen_inspeccion'] = (
+        f'{plural(len(inspeccion), "ítem revisado", "ítems revisados")}: '
+        f'{plural(cuenta["CONFORME"], "conforme", "conformes")}, '
+        f'{plural(cuenta["NO_CONFORME"], "no conforme", "no conformes")}, '
+        f'{plural(cuenta["NO_APLICA"], "no aplica", "no aplican")}.')
+    if tipo == 'etc':
+        fotos.append(('Panel del control', imagen_a_base64(verificacion.foto_control)))
 
     if verificacion.requiere_reclamo:
         veredicto['detalle'] = f'Requiere intervención · prioridad {verificacion.get_prioridad_display().lower() or "media"}'
