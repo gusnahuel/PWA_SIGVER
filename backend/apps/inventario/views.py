@@ -6,11 +6,14 @@ equipos nuevos desde la PWA. Corregir o borrar se hace en el admin.
 import logging
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import OuterRef, Prefetch, Subquery
 from rest_framework import status, viewsets
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
-from .models import Alimentador, EquipoETC, Sitio
+from apps.operaciones.models import LecturaUnidad
+
+from .models import Alimentador, ElementoEquipo, EquipoETC, Sitio
 from .serializers import (
     AlimentadorSerializer, AltaEquipoETCSerializer, AltaSitioSerializer,
     EquipoETCSerializer, SitioSerializer,
@@ -69,7 +72,12 @@ class EquipoETCViewSet(AltaEnCampoMixin, viewsets.ModelViewSet):
 
 class SitioViewSet(AltaEnCampoMixin, viewsets.ModelViewSet):
     """Sitios con regulador (GeoJSON). POST: alta de un regulador nuevo."""
-    queryset = Sitio.objects.select_related('alimentador__subestacion').prefetch_related('componentes__elementos')
+    queryset = Sitio.objects.select_related('alimentador__subestacion').prefetch_related(
+        Prefetch('componentes__elementos', queryset=ElementoEquipo.objects.annotate(
+            ultimo_contador=Subquery(
+                LecturaUnidad.objects.filter(elemento=OuterRef('pk'), contador_operaciones__isnull=False)
+                .order_by('-verificacion__fecha_verificacion').values('contador_operaciones')[:1]),
+        )))
     serializer_class = SitioSerializer
     serializer_alta = AltaSitioSerializer
 

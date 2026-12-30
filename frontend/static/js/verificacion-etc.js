@@ -2,16 +2,16 @@
  * SIGVER - Verificación de ETC (equipo telecomandado): formulario simple con
  * foto, fallas y reclamo opcional. Si no hay señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=142';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=142';
-import { estado } from './estado.js?v=142';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=142';
-import { comprimirImagen, generarIdLocal, generarUUID } from './util.js?v=142';
+import { guardarVerificacionOffline } from './db.js?v=143';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=143';
+import { estado } from './estado.js?v=143';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=143';
+import { comprimirImagen, generarIdLocal, generarUUID } from './util.js?v=143';
 import {
-    abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio,
-    marcarPanelGuardado, protegerPanel, repintarSegmentados, showToast,
-} from './ui.js?v=142';
-import { actualizarContadorPendientes } from './sync.js?v=142';
+    abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio, leerNumero, limpiarErrores,
+    marcarError, marcarPanelGuardado, protegerPanel, repintarSegmentados, showToast,
+} from './ui.js?v=143';
+import { actualizarContadorPendientes } from './sync.js?v=143';
 
 let equipoSeleccionadoId = null;
 let posicionActual = () => null;   // GPS del formulario abierto (ver gps.js)
@@ -22,6 +22,8 @@ export function abrirFormularioVerificacion(equipoId, nroEquipo) {
     const form = document.getElementById('form-verificacion');
     document.getElementById('verif-nro-equipo').textContent = nroEquipo;
     form.reset();
+    limpiarErrores(form);
+    mostrarTelemando();
     repintarSegmentados(form);
     document.getElementById('grupo-prioridad-etc').style.display = 'none';
     document.getElementById('grupo-falla').style.display = 'none';
@@ -119,6 +121,62 @@ document.getElementById('verif-tiene-inconveniente').addEventListener('change', 
     if (conFalla) cargarFallas();
 });
 
+// ==========================================
+// Estado operativo y prueba de telemando
+// ==========================================
+const BATERIA = { etiqueta: 'La tensión de la batería', min: 0, max: 60, unidad: 'V', decimales: 1 };
+
+// Con prueba hecha se pregunta el resultado (sin elegir de antemano) y quién confirmó
+function mostrarTelemando() {
+    const hecha = document.getElementById('verif-prueba').value !== 'NO_REALIZADA';
+    const grupo = document.getElementById('grupo-telemando');
+    if (hecha && grupo.hidden) document.getElementById('verif-resultado').value = '';
+    if (!hecha) document.getElementById('verif-operador').value = '';
+    grupo.hidden = !hecha;
+    document.getElementById('verif-modo-aviso').hidden = document.getElementById('verif-modo').value !== 'LOCAL';
+}
+
+document.getElementById('verif-prueba').addEventListener('change', () => {
+    mostrarTelemando();
+    repintarSegmentados(document.getElementById('grupo-telemando'));
+});
+document.getElementById('verif-modo').addEventListener('change', mostrarTelemando);
+
+// Si no respondió al telemando, el equipo tiene un inconveniente (F19 en el catálogo)
+document.getElementById('verif-resultado').addEventListener('change', (e) => {
+    if (e.target.value !== 'FALLA') return;
+    const inconveniente = document.getElementById('verif-tiene-inconveniente');
+    if (inconveniente.value !== 'si') {
+        inconveniente.value = 'si';
+        inconveniente.dispatchEvent(new Event('change'));
+        // Solo ese grupo: repintar el formulario entero olvidaría lo que el técnico ya eligió a mano
+        repintarSegmentados(inconveniente.closest('.form-group'));
+    }
+});
+
+// Devuelve los datos del estado operativo, o null si hay un error (ya marcado en el campo)
+function leerEstadoOperativo() {
+    const form = document.getElementById('form-verificacion');
+    limpiarErrores(form);
+    const prueba = document.getElementById('verif-prueba').value;
+    const resultado = document.getElementById('verif-resultado').value;
+    if (prueba !== 'NO_REALIZADA' && !resultado) {
+        marcarError(document.getElementById('campo-resultado-telemando'),
+            'Indicá si el equipo respondió a la prueba de telemando.');
+        return null;
+    }
+    const bateria = leerNumero(document.getElementById('verif-bateria'), BATERIA);
+    if (bateria === undefined) return null;
+    return {
+        modo_operacion: document.getElementById('verif-modo').value,
+        recierre: document.getElementById('verif-recierre').value,
+        prueba_telemando: prueba,
+        resultado_telemando: prueba === 'NO_REALIZADA' ? '' : resultado,
+        operador_cod: document.getElementById('verif-operador').value.trim(),
+        tension_bateria_v: bateria === null ? '' : bateria,
+    };
+}
+
 document.getElementById('verif-req-reclamo').addEventListener('change', (e) => {
     document.getElementById('grupo-prioridad-etc').style.display = e.target.checked ? 'block' : 'none';
 });
@@ -130,6 +188,8 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
     e.preventDefault();
 
     const btnGuardar = document.getElementById('btn-guardar-verif');
+    const estadoOperativo = leerEstadoOperativo();
+    if (!estadoOperativo) return;
     const tieneInconveniente = document.getElementById('verif-tiene-inconveniente').value === 'si';
     const observaciones = document.getElementById('verif-observaciones').value;
     const requiereReclamo = document.getElementById('verif-req-reclamo').checked;
@@ -158,6 +218,7 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
         requiere_reclamo: requiereReclamo,
         prioridad: requiereReclamo ? prioridad : '',
         ubicacion_coincide: document.getElementById('verif-ubicacion-coincide').value,
+        ...estadoOperativo,
         ...datosGps(posicionActual()),
     };
 

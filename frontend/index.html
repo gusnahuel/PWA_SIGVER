@@ -16,8 +16,8 @@
     <link rel="preload" href="/static/vendor/inter-5.2.5/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
     <!-- Nuestro CSS: variables compartidas con el admin + estilos de la app -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=142">
-    <link rel="stylesheet" href="/static/css/style.css?v=142">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=143">
+    <link rel="stylesheet" href="/static/css/style.css?v=143">
 
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#002f6c">
@@ -282,7 +282,7 @@
             <button type="button" class="btn-close" id="btn-cerrar-sheet" aria-label="Cerrar"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
 
-        <form id="form-verificacion">
+        <form id="form-verificacion" novalidate>
             <input type="hidden" id="verif-equipo-id">
 
             <section class="tarjeta gps-card" id="verif-gps-card">
@@ -302,6 +302,57 @@
                     <option value="NO">No</option>
                 </select>
             </div>
+
+            <section class="tarjeta" style="margin-bottom: 16px;">
+                <div class="tarjeta-titulo"><span>Estado operativo</span></div>
+                <div class="campo">
+                    <span class="field-label">Modo de operación</span>
+                    <div class="segmented" data-for="verif-modo"></div>
+                    <select id="verif-modo" hidden>
+                        <option value="REMOTO">Remoto</option>
+                        <option value="LOCAL" data-color="#d97706">Local</option>
+                        <option value="" selected>No se vio</option>
+                    </select>
+                    <div class="ayuda" id="verif-modo-aviso" hidden>En local, el centro de operaciones no lo puede telecomandar. Si lo dejás así, anotá el motivo.</div>
+                </div>
+                <div class="campo">
+                    <span class="field-label">Recierre</span>
+                    <div class="segmented" data-for="verif-recierre"></div>
+                    <select id="verif-recierre" hidden>
+                        <option value="HABILITADO">Habilitado</option>
+                        <option value="BLOQUEADO">Bloqueado</option>
+                        <option value="NO_APLICA">No aplica</option>
+                        <option value="" selected>No se vio</option>
+                    </select>
+                </div>
+                <div class="campo">
+                    <span class="field-label">Prueba de telemando con el COD</span>
+                    <div class="segmented" data-for="verif-prueba"></div>
+                    <select id="verif-prueba" hidden>
+                        <option value="NO_REALIZADA" selected>No se hizo</option>
+                        <option value="APERTURA_CIERRE">Apertura y cierre</option>
+                        <option value="SOLO_LECTURA">Solo lectura</option>
+                    </select>
+                </div>
+                <div id="grupo-telemando" hidden>
+                    <div class="campo" id="campo-resultado-telemando">
+                        <span class="field-label">¿Respondió?</span>
+                        <div class="segmented estados" data-for="verif-resultado"></div>
+                        <select id="verif-resultado" hidden>
+                            <option value="OK" data-color="#047857">Respondió bien</option>
+                            <option value="FALLA" data-color="#dc2626">Falló</option>
+                        </select>
+                    </div>
+                    <div class="campo">
+                        <label for="verif-operador" class="field-label">Operador del COD que confirmó (opcional)</label>
+                        <input type="text" id="verif-operador" class="form-control" maxlength="100" placeholder="Nombre">
+                    </div>
+                </div>
+                <div class="campo" style="margin-bottom: 0;">
+                    <label for="verif-bateria" class="field-label">Tensión de la batería (V, opcional)</label>
+                    <input type="number" id="verif-bateria" class="form-control" inputmode="decimal" step="0.1" min="0" max="60" placeholder="Ej: 24,8">
+                </div>
+            </section>
 
             <div class="form-group">
                 <span class="field-label">¿Tiene algún inconveniente?</span>
@@ -453,7 +504,7 @@
             </div>
         </div>
 
-        <form id="form-regulador" class="pasos-form">
+        <form id="form-regulador" class="pasos-form" novalidate>
             <input type="hidden" id="reg-componente-id">
 
             <!-- PASO 1: DATOS -->
@@ -609,6 +660,40 @@
                         <button type="button" id="btn-add-elemento" class="btn btn-outline btn-block">
                             <i class="fa-solid fa-plus" aria-hidden="true"></i> Agregar unidad
                         </button>
+                    </div>
+                </section>
+                <!-- Lo que marca cada unidad hoy (lo arma lecturas.js) -->
+                <section class="tarjeta">
+                    <div class="tarjeta-titulo">
+                        <span>Lecturas del control</span>
+                        <span class="chip" id="reg-lect-cuenta">Sin unidades</span>
+                    </div>
+                    <p class="ayuda" style="margin: 0 0 12px;">Lo que marca cada unidad hoy (↑ subir, N neutro, ↓ bajar). Leé los arrastradores antes de reponerlos. Dejá vacío lo que no se pudo leer.</p>
+                    <div id="lista-lecturas"></div>
+                    <div class="campo">
+                        <span class="field-label">Ajustes del control</span>
+                        <div class="segmented" data-for="reg-ajustes"></div>
+                        <select id="reg-ajustes" hidden>
+                            <option value="CONFORMES" data-color="#047857">Coinciden</option>
+                            <option value="DISTINTOS" data-color="#d97706">Distintos</option>
+                            <option value="NO_VERIFICADOS">No se compararon</option>
+                            <option value="" selected>No se vio</option>
+                        </select>
+                        <div class="ayuda">Comparados con los ajustes aprobados para este regulador. Si son distintos, anotalo en las observaciones del control.</div>
+                    </div>
+                    <div class="form-row form-row-3">
+                        <div class="campo">
+                            <label for="reg-tension-ref" class="field-label">Referencia (V)</label>
+                            <input type="number" id="reg-tension-ref" class="form-control" inputmode="decimal" step="0.1" min="90" max="140" placeholder="Ej: 120">
+                        </div>
+                        <div class="campo">
+                            <label for="reg-ancho-banda" class="field-label">Banda (V)</label>
+                            <input type="number" id="reg-ancho-banda" class="form-control" inputmode="decimal" step="0.1" min="0.5" max="10" placeholder="Ej: 2">
+                        </div>
+                        <div class="campo">
+                            <label for="reg-temporizacion" class="field-label">Tiempo (s)</label>
+                            <input type="number" id="reg-temporizacion" class="form-control" inputmode="numeric" step="1" min="1" max="600" placeholder="Ej: 45">
+                        </div>
                     </div>
                 </section>
             </div>
@@ -1004,6 +1089,6 @@
     <script src="/static/vendor/leaflet-1.9.4/leaflet.js"></script>
     <script src="/static/vendor/markercluster-1.5.3/leaflet.markercluster.js"></script>
     <!-- Nuestro JS -->
-    <script type="module" src="/static/js/app.js?v=142"></script>
+    <script type="module" src="/static/js/app.js?v=143"></script>
 </body>
 </html>

@@ -250,3 +250,30 @@ tiene que haber subido: `scripts/control-version.sh`) y todas las pruebas de Dja
 
 **Razones:** un error se detecta en el push y no al instalar. Las reglas de ruff
 están fijadas en `backend/ruff.toml`, así cualquier versión revisa lo mismo.
+
+### ADR-021: Lecturas del control y estado operativo del ETC
+**Decisión:**
+- **Regulador:** cada visita guarda, por unidad del banco (`LecturaUnidad`), el
+  contador de operaciones, la posición del tap (de -16 a +16; 0 es neutro), los
+  arrastradores mínimo y máximo, si se repusieron y el modo del control
+  (automático o manual). La verificación guarda los ajustes del control
+  (tensión de referencia, ancho de banda, temporización) y si coinciden con los aprobados.
+- **ETC:** modo de operación (remoto o local), recierre, prueba de telemando con
+  el COD y su resultado, operador que la confirmó y tensión de la batería.
+  Un telemando fallido marca la verificación «con inconveniente».
+- Todo es opcional: las verificaciones guardadas sin señal con versiones
+  anteriores de la app se siguen aceptando.
+
+**Razones:**
+- Los datos de placa (`ElementoEquipo`) se cargan una vez; las lecturas cambian en
+  cada visita y se comparan con la anterior. Por eso van en un modelo aparte.
+- El mantenimiento del cambiador de tomas se programa por operaciones: el admin,
+  el acta y el celular muestran la diferencia con la visita anterior.
+- Un contador menor que el anterior no se rechaza (puede haberse cambiado el
+  control), pero se avisa al cargarlo y en el admin.
+- Regla de los arrastradores, en la app y en el servidor: mínimo ≤ tap ≤ máximo
+  (se leen antes de reponerlos).
+
+**Rangos a confirmar con el manual de la ANDE:** referencia de 90 a 140 V (base de
+120 V), ancho de banda de 0,5 a 10 V, temporización de 1 a 600 s, batería de 0 a 60 V
+y tap de ±16 pasos.

@@ -2,11 +2,11 @@
  * SIGVER - Mediciones del formulario de reguladores (paso 4):
  * termografías y ensayos de puesta a tierra (PAT), con alta, edición y borrado.
  */
-import { fetchConToken } from './api.js?v=142';
-import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=142';
+import { fetchConToken } from './api.js?v=143';
+import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=143';
 import {
-    abrirModal, cerrarModal, confirmar, limpiarErrores, marcarError, registrarAcciones, showToast,
-} from './ui.js?v=142';
+    abrirModal, cerrarModal, confirmar, leerNumero, limpiarErrores, marcarError, registrarAcciones, showToast,
+} from './ui.js?v=143';
 
 // Límites de cada valor: los de la base de datos (2 decimales) más los físicos
 // (una distancia, corriente o resistencia no es negativa). Si un valor no entra,
@@ -21,32 +21,8 @@ const LIMITES = {
     'pat-lect-val': { etiqueta: 'El valor', min: 0, max: 99999999.99, unidad: 'Ω' },
 };
 
-// Lee un campo numérico y lo valida con LIMITES. Devuelve el número (redondeado
-// a 2 decimales, o entero), null si está vacío, o undefined si no es válido
-// (en ese caso ya marcó el error en el campo).
-function leerNumero(id, ancla) {
-    const campo = document.getElementById(id);
-    const { etiqueta, min, max, unidad, entero } = LIMITES[id];
-    const texto = campo.value.trim();
-    if (texto === '') {
-        // type="number" deja el valor vacío si lo escrito no es un número
-        if (campo.validity?.badInput) {
-            marcarError(ancla || campo, `${etiqueta} no es un número válido.`, [campo]);
-            return undefined;
-        }
-        return null;
-    }
-    const numero = Number(texto);
-    const fuera = !Number.isFinite(numero) || numero < min || numero > max;
-    if (fuera || (entero && !Number.isInteger(numero))) {
-        const rango = `entre ${min.toLocaleString('es-PY')} y ${max.toLocaleString('es-PY')} ${unidad}`;
-        marcarError(ancla || campo, entero && !fuera
-            ? `${etiqueta} va sin decimales.`
-            : `${etiqueta} tiene que estar ${rango}.`, [campo]);
-        return undefined;
-    }
-    return entero ? numero : Math.round(numero * 100) / 100;
-}
+// Lee un campo numérico y lo valida con LIMITES (ver leerNumero en ui.js)
+const leerNumeroDe = (id, ancla) => leerNumero(document.getElementById(id), LIMITES[id], ancla);
 
 let termografias = [];
 let indiceEdicionTermografia = -1; // -1 = agregando una nueva
@@ -189,7 +165,7 @@ document.getElementById('btn-guardar-term').addEventListener('click', () => {
     }
     const valores = {};
     for (const id of ['term-temp-punto', 'term-temp-amb', 'term-corriente']) {
-        valores[id] = leerNumero(id);
+        valores[id] = leerNumeroDe(id);
         if (valores[id] === undefined) return;
     }
     if (valores['term-temp-punto'] === null) {
@@ -353,9 +329,9 @@ function agregarLecturaEscrita() {
         marcarError(fila, mensaje, faltan);
         return false;
     }
-    const distancia = leerNumero('pat-lect-dist', fila);
+    const distancia = leerNumeroDe('pat-lect-dist', fila);
     if (distancia === undefined) return false;
-    const valorOhm = leerNumero('pat-lect-val', fila);
+    const valorOhm = leerNumeroDe('pat-lect-val', fila);
     if (valorOhm === undefined) return false;
     lecturasTemporales.push({
         id_lectura: generarIdLocal('LECT'),
@@ -383,7 +359,7 @@ document.getElementById('btn-guardar-pat').addEventListener('click', () => {
             'Falta al menos una lectura: escribí la distancia y el valor, y tocá +.', [campo]);
         return;
     }
-    const temperatura = leerNumero('pat-temp-amb');
+    const temperatura = leerNumeroDe('pat-temp-amb');
     if (temperatura === undefined) return;
     const ensayo = {
         id_ensayo: indiceEdicionPat === -1 ? generarIdLocal('PAT') : ensayosPat[indiceEdicionPat].id_ensayo,

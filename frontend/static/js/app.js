@@ -15,22 +15,23 @@
  *   verificacion-regulador.js  formulario de reguladores (4 pasos)
  *   mediciones.js  termografías y ensayos PAT del regulador
  *   elementos.js   equipos del banco (datos de placa) del regulador
+ *   lecturas.js    lecturas del control en cada visita (contador, tap, arrastradores, modo)
  *   reclamos.js    lista de reclamos y envío de evidencia
  *   alta-equipo.js alta de ETC y reguladores (solo jefes, desde el celular)
  *   sync.js        cola offline y sincronización automática
  *   actualizaciones.js  service worker y aviso de versión nueva
  */
-import { cerrarMenu, cerrarPaneles, iniciarSegmentados, marcarNav, registrarAcciones, setStatus } from './ui.js?v=142';
-import { haySesion, ocultarLogin, restaurarSesion } from './sesion.js?v=142';
-import { iniciarMapa } from './mapa.js?v=142';
-import { cargarFallas } from './verificacion-etc.js?v=142';
-import { cargarPuntosTermografia } from './mediciones.js?v=142';
-import { iniciarAvisoReclamos } from './reclamos.js?v=142';
-import { cargarAlimentadores } from './alta-equipo.js?v=142';
-import { actualizarContadorPendientes, iniciarSincronizacion, obtenerPendientesPropios } from './sync.js?v=142';
-import { registrarServiceWorker } from './actualizaciones.js?v=142';
-import './busqueda.js?v=142';
-import './verificacion-regulador.js?v=142';
+import { cerrarMenu, cerrarPaneles, iniciarSegmentados, marcarNav, registrarAcciones, setStatus } from './ui.js?v=143';
+import { haySesion, ocultarLogin, restaurarSesion } from './sesion.js?v=143';
+import { iniciarMapa } from './mapa.js?v=143';
+import { cargarFallas } from './verificacion-etc.js?v=143';
+import { cargarPuntosTermografia } from './mediciones.js?v=143';
+import { iniciarAvisoReclamos } from './reclamos.js?v=143';
+import { cargarAlimentadores } from './alta-equipo.js?v=143';
+import { actualizarContadorPendientes, iniciarSincronizacion, obtenerPendientesPropios } from './sync.js?v=143';
+import { registrarServiceWorker } from './actualizaciones.js?v=143';
+import './busqueda.js?v=143';
+import './verificacion-regulador.js?v=143';
 
 registrarAcciones({
     'ir-mapa': () => {

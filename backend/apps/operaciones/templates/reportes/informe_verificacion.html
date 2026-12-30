@@ -263,6 +263,15 @@
                 <span class="val">{% if verificacion.tiene_inconveniente %}Presenta falla{% else %}Operativo, sin novedad{% endif %}</span></div>
             <div class="dato"><span class="etq">Reclamo</span>
                 <span class="val">{% if verificacion.requiere_reclamo %}Sí · prioridad {{ verificacion.get_prioridad_display|lower }}{% else %}No{% endif %}</span></div>
+            <div class="dato"><span class="etq">Modo de operación</span><span class="val">{{ verificacion.get_modo_operacion_display|default:"—" }}</span></div>
+            <div class="dato"><span class="etq">Recierre</span><span class="val">{{ verificacion.get_recierre_display|default:"—" }}</span></div>
+            <div class="dato"><span class="etq">Prueba de telemando</span>
+                <span class="val">{{ verificacion.get_prueba_telemando_display|default:"—" }}{% if verificacion.resultado_telemando %} · {{ verificacion.get_resultado_telemando_display|lower }}{% endif %}</span></div>
+            <div class="dato"><span class="etq">Batería</span>
+                <span class="val">{% if verificacion.tension_bateria_v is not None %}{{ verificacion.tension_bateria_v }} V{% else %}—{% endif %}</span></div>
+            {% if verificacion.operador_cod %}
+            <div class="dato completo"><span class="etq">Confirmó desde el COD</span><span class="val">{{ verificacion.operador_cod }}</span></div>
+            {% endif %}
         </div>
         {% if fallas %}
         <h3>Fallas detectadas</h3>
@@ -288,6 +297,9 @@
             <div class="dato"><span class="etq">Híbrido</span><span class="val">{{ verificacion.es_hibrido|yesno:"Sí,No,Sin dato" }}</span></div>
             <div class="dato"><span class="etq">Estado del regulador</span><span class="val">{{ verificacion.get_estado_componente_display|default:"—" }}</span></div>
             <div class="dato"><span class="etq">Estado del control</span><span class="val">{{ verificacion.estado_control|default:"—" }}</span></div>
+            <div class="dato"><span class="etq">Ajustes del control</span><span class="val">{{ verificacion.get_ajustes_control_display|default:"—" }}</span></div>
+            <div class="dato"><span class="etq">Referencia · banda · tiempo</span>
+                <span class="val">{% if verificacion.tension_referencia_v is not None %}{{ verificacion.tension_referencia_v }} V{% else %}—{% endif %} · {% if verificacion.ancho_banda_v is not None %}{{ verificacion.ancho_banda_v }} V{% else %}—{% endif %} · {% if verificacion.temporizacion_s is not None %}{{ verificacion.temporizacion_s }} s{% else %}—{% endif %}</span></div>
             <div class="dato"><span class="etq">Reclamo</span>
                 <span class="val">{% if verificacion.requiere_reclamo %}Sí · prioridad {{ verificacion.get_prioridad_display|lower }}{% else %}No{% endif %}</span></div>
             {% if verificacion.configuracion_observada %}
@@ -310,6 +322,24 @@
         <p class="texto-libre">{{ verificacion.observaciones }}</p>
     {% else %}
         <p class="nota">Sin observaciones registradas.</p>
+    {% endif %}
+
+    {% if lecturas %}
+    <h3>Lecturas de las unidades</h3>
+    <table>
+        <thead><tr><th>Unidad</th><th>Contador</th><th>Desde la visita anterior</th><th>Tap</th><th>Arrastradores (mín. / máx.)</th><th>Modo</th></tr></thead>
+        <tbody>
+        {% for l in lecturas %}
+        <tr>
+            <td><b>{{ l.unidad }}</b></td>
+            <td>{{ l.contador|default:"—" }}</td><td>{{ l.diferencia }}</td>
+            <td>{{ l.tap|default:"—" }}</td>
+            <td>{{ l.arrastradores }}{% if l.repuestos %} · repuestos{% endif %}</td>
+            <td>{% if l.manual %}<span class="insignia aviso">Manual</span>{% else %}{{ l.modo|default:"—" }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
     {% endif %}
 
     {% if elementos %}

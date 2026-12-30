@@ -15,7 +15,7 @@ from apps.inventario.models import ElementoEquipo, EquipoETC, Personal, Sitio
 from apps.usuarios.permisos import filtrar_personal_por_rol
 from . import estado_red, geo, reclamos
 from .models import (
-    EnsayoPAT, HistorialReclamo, LecturaPAT, MedicionTermografia, PuntoInspeccionTermografia,
+    EnsayoPAT, HistorialReclamo, LecturaPAT, LecturaUnidad, MedicionTermografia, PuntoInspeccionTermografia,
     Reclamo, TipoFallaETC, Verificacion, VerificacionETC,
 )
 
@@ -141,9 +141,27 @@ class DatosDeCampoMixin(serializers.Serializer):
             verificacion.save(update_fields=['distancia_equipo_m', 'ubicacion_coincide'])
 
 
+class DecimalRedondeado(serializers.DecimalField):
+    """
+    Decimal que redondea los decimales de más en lugar de rechazarlos.
+    Una lectura de 105,555 Ω o 45,25 °C con un decimal de más no debe hacer
+    rechazar la verificación entera, que ya está guardada en el celular y no
+    se puede corregir desde la app. Los valores fuera de rango sí se rechazan.
+    """
+
+    def validate_precision(self, value):
+        if self.decimal_places is not None:
+            value = value.quantize(Decimal(1).scaleb(-self.decimal_places), rounding=ROUND_HALF_UP)
+        return super().validate_precision(value)
+
+
 class VerificacionETCSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, serializers.ModelSerializer):
     ubicacion_capturada = GeometryField(read_only=True)
     responsable = ResponsableField()
+    serializer_field_mapping = {
+        **serializers.ModelSerializer.serializer_field_mapping,
+        models.DecimalField: DecimalRedondeado,   # tensión de la batería
+    }
 
     class Meta:
         model = VerificacionETC
@@ -153,15 +171,25 @@ class VerificacionETCSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin,
     def validate(self, attrs):
         self._validar_fecha(attrs)
         self._resolver_gps(attrs)
+        self._validar_telemando(attrs)
         fallas = attrs.get('fallas') or []
-        if fallas:
-            attrs['tiene_inconveniente'] = True   # con fallas marcadas hay inconveniente
+        if fallas or attrs.get('resultado_telemando') == 'FALLA':
+            attrs['tiene_inconveniente'] = True   # con fallas o telemando fallido hay inconveniente
         criticas = [f for f in fallas if f.gravedad == 'CRITICA']
         if criticas:
             self._exigir_reclamo(attrs, 'falla de gravedad crítica: '
                                  + ', '.join(f'F{f.numero:02d}' for f in criticas))
         self._normalizar_reclamo(attrs)
         return self._resolver_responsable(attrs)
+
+    @staticmethod
+    def _validar_telemando(attrs):
+        """Sin prueba no hay resultado; con prueba, el resultado es obligatorio."""
+        if attrs.get('prueba_telemando') in ('', 'NO_REALIZADA', None):
+            attrs['resultado_telemando'] = ''
+        elif not attrs.get('resultado_telemando'):
+            raise serializers.ValidationError({
+                'resultado_telemando': 'Indicá si el equipo respondió a la prueba de telemando.'})
 
     @transaction.atomic
     def create(self, validated_data):
@@ -176,20 +204,6 @@ class VerificacionETCSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin,
             reclamos.registrar_falla(self.context['request'].user, verificacion)
         estado_red.por_verificacion_etc(verificacion)
         return verificacion
-
-
-class DecimalRedondeado(serializers.DecimalField):
-    """
-    Decimal que redondea los decimales de más en lugar de rechazarlos.
-    Una lectura de 105,555 Ω o 45,25 °C con un decimal de más no debe hacer
-    rechazar la verificación entera, que ya está guardada en el celular y no
-    se puede corregir desde la app. Los valores fuera de rango sí se rechazan.
-    """
-
-    def validate_precision(self, value):
-        if self.decimal_places is not None:
-            value = value.quantize(Decimal(1).scaleb(-self.decimal_places), rounding=ROUND_HALF_UP)
-        return super().validate_precision(value)
 
 
 class MedicionesSerializer(serializers.ModelSerializer):
@@ -309,14 +323,46 @@ class ElementoEnVerificacionSerializer(serializers.Serializer):
     observaciones = serializers.CharField(required=False, allow_blank=True)
 
 
+class LecturaUnidadSerializer(serializers.Serializer):
+    """
+    Lectura de una unidad del banco en esta visita. `elemento` es el id de la
+    unidad: una ya cargada o una que llega en esta misma verificación.
+    """
+    TAP = {'min_value': -LecturaUnidad.TAP_MAXIMO, 'max_value': LecturaUnidad.TAP_MAXIMO,
+           'required': False, 'allow_null': True}
+    elemento = serializers.UUIDField()
+    contador_operaciones = serializers.IntegerField(min_value=0, max_value=99_999_999,
+                                                    required=False, allow_null=True)
+    posicion_tap = serializers.IntegerField(**TAP)
+    tap_maximo = serializers.IntegerField(**TAP)
+    tap_minimo = serializers.IntegerField(**TAP)
+    arrastradores_repuestos = serializers.BooleanField(required=False, allow_null=True)
+    modo_control = serializers.ChoiceField(choices=LecturaUnidad.MODO, required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        minimo, maximo, actual = attrs.get('tap_minimo'), attrs.get('tap_maximo'), attrs.get('posicion_tap')
+        if minimo is not None and maximo is not None and minimo > maximo:
+            raise serializers.ValidationError({'tap_minimo': 'El arrastrador mínimo es mayor que el máximo.'})
+        if actual is not None and ((minimo is not None and actual < minimo)
+                                   or (maximo is not None and actual > maximo)):
+            raise serializers.ValidationError({
+                'posicion_tap': 'La posición del tap queda fuera de los arrastradores.'})
+        return attrs
+
+
 class VerificacionSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, serializers.ModelSerializer):
     sitio = serializers.PrimaryKeyRelatedField(queryset=Sitio.objects.all(), required=False)
     responsable = ResponsableField()
     mediciones_termografia = MedicionTermografiaSerializer(many=True, required=False)
     ensayos_pat = EnsayoPATSerializer(many=True, required=False)
     elementos = ElementoEnVerificacionSerializer(many=True, required=False, write_only=True)
+    lecturas_unidades = LecturaUnidadSerializer(many=True, required=False, write_only=True)
+    serializer_field_mapping = {
+        **serializers.ModelSerializer.serializer_field_mapping,
+        models.DecimalField: DecimalRedondeado,   # ajustes del control
+    }
 
-    CAMPOS_ANIDADOS = ('mediciones_termografia', 'ensayos_pat', 'elementos')
+    CAMPOS_ANIDADOS = ('mediciones_termografia', 'ensayos_pat', 'elementos', 'lecturas_unidades')
     FOTOS_ELEMENTO = ('equipo', 'placa', 'control')
 
     class Meta:
@@ -361,6 +407,7 @@ class VerificacionSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, se
         self._validar_fecha(attrs)
         self._resolver_gps(attrs)
         self._validar_elementos(attrs)
+        self._validar_lecturas(attrs)
         if attrs.get('estado_sitio') in self.ESTADOS_CON_RECLAMO:
             self._exigir_reclamo(attrs, self.ESTADOS_CON_RECLAMO[attrs['estado_sitio']])
         self._normalizar_reclamo(attrs)
@@ -376,6 +423,23 @@ class VerificacionSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, se
             raise serializers.ValidationError({'elementos': 'Los equipos del banco necesitan el regulador.'})
         if ElementoEquipo.objects.filter(id__in=ids).exclude(componente=componente).exists():
             raise serializers.ValidationError({'elementos': 'Hay una unidad que no pertenece a este regulador.'})
+
+    def _validar_lecturas(self, attrs):
+        """Cada lectura, de una unidad de este regulador y una sola vez."""
+        lecturas = attrs.get('lecturas_unidades') or []
+        if not lecturas:
+            return
+        componente = attrs.get('componente')
+        if componente is None:
+            raise serializers.ValidationError({'lecturas_unidades': 'Las lecturas necesitan el regulador.'})
+        ids = [lectura['elemento'] for lectura in lecturas]
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError({'lecturas_unidades': 'Hay dos lecturas de la misma unidad.'})
+        validos = {e['id'] for e in attrs.get('elementos') or []}
+        validos |= set(componente.elementos.filter(id__in=ids).values_list('id', flat=True))
+        if set(ids) - validos:
+            raise serializers.ValidationError({
+                'lecturas_unidades': 'Hay una lectura de una unidad que no pertenece a este regulador.'})
 
     def _guardar_elementos(self, componente, elementos_data):
         archivos = self.context['request'].FILES
@@ -396,6 +460,7 @@ class VerificacionSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, se
         mediciones_data = validated_data.pop('mediciones_termografia', [])
         ensayos_data = validated_data.pop('ensayos_pat', [])
         elementos_data = validated_data.pop('elementos', [])
+        lecturas_unidades = validated_data.pop('lecturas_unidades', [])
         obligatorio = validated_data.pop('_reclamo_obligatorio', None)
 
         verificacion = super().create(validated_data)
@@ -427,6 +492,11 @@ class VerificacionSerializer(ResponsableDesdeUsuarioMixin, DatosDeCampoMixin, se
 
         if elementos_data and verificacion.componente_id:
             self._guardar_elementos(verificacion.componente, elementos_data)
+        # Después de las unidades: una lectura puede ser de una unidad recién agregada
+        LecturaUnidad.objects.bulk_create(
+            LecturaUnidad(verificacion=verificacion, elemento_id=lectura.pop('elemento'), **lectura)
+            for lectura in lecturas_unidades
+        )
 
         if verificacion.requiere_reclamo:
             reclamos.registrar_falla(self.context['request'].user, verificacion)

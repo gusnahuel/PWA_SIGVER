@@ -112,6 +112,7 @@ PERMISOS_SUPERVISOR = {
     ('operaciones', 'mediciontermografia'): ('view',),
     ('operaciones', 'ensayopat'): ('view',),
     ('operaciones', 'lecturapat'): ('view',),
+    ('operaciones', 'lecturaunidad'): ('view',),
     # Inventario: corrige datos maestros de la red y del personal
     ('inventario', 'sitio'): ('view', 'change'),
     ('inventario', 'equipoetc'): ('view', 'change'),

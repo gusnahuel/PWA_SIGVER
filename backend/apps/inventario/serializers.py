@@ -39,11 +39,13 @@ class EquipoETCSerializer(GeoFeatureModelSerializer):
 class ElementoEquipoSerializer(serializers.ModelSerializer):
     """Datos de placa de cada unidad del banco (los ve el técnico al verificar)."""
     fotos = serializers.SerializerMethodField()
+    # Contador de la última visita (lo anota la vista): el técnico compara con lo que lee hoy
+    ultimo_contador = serializers.IntegerField(read_only=True, default=None)
 
     class Meta:
         model = ElementoEquipo
         fields = ('id', 'identificador_elemento', 'marca', 'modelo', 'numero_serie',
-                  'estado_elemento', 'observaciones', 'fotos')
+                  'estado_elemento', 'observaciones', 'fotos', 'ultimo_contador')
 
     def get_fotos(self, obj):
         return sum(bool(f) for f in (obj.foto_equipo, obj.foto_placa, obj.foto_control))

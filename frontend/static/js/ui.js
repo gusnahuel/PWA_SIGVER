@@ -2,7 +2,7 @@
  * SIGVER - Piezas de interfaz compartidas: notificaciones, paneles, menú,
  * contadores, botones segmentados y el registro de acciones de los botones.
  */
-import { escapeHtml } from './util.js?v=142';
+import { escapeHtml } from './util.js?v=143';
 
 // ==========================================
 // Acciones: data-accion="nombre" en el HTML en lugar de onclick="..."
@@ -206,6 +206,35 @@ export function marcarError(ancla, mensaje, campos = []) {
         c.addEventListener('change', quitar, { once: true });
     });
     (campos[0] || ancla).focus?.({ preventScroll: false });
+}
+
+// Lee un campo numérico y lo valida contra sus límites
+// ({ etiqueta, min, max, unidad, entero, decimales = 2 }). Devuelve el número
+// (redondeado, o entero), null si está vacío, o undefined si no es válido (en
+// ese caso ya marcó el error en el campo). Si un valor no entra, el servidor
+// rechazaría la verificación entera, ya guardada en el celular y sin forma de
+// corregirla: por eso se avisa acá, antes de guardar.
+export function leerNumero(campo, { etiqueta, min, max, unidad, entero, decimales = 2 }, ancla) {
+    const texto = campo.value.trim();
+    if (texto === '') {
+        // type="number" deja el valor vacío si lo escrito no es un número
+        if (campo.validity?.badInput) {
+            marcarError(ancla || campo, `${etiqueta} no es un número válido.`, [campo]);
+            return undefined;
+        }
+        return null;
+    }
+    const numero = Number(texto);
+    const fuera = !Number.isFinite(numero) || numero < min || numero > max;
+    if (fuera || (entero && !Number.isInteger(numero))) {
+        const rango = `entre ${min.toLocaleString('es-PY')} y ${max.toLocaleString('es-PY')}${unidad ? ` ${unidad}` : ''}`;
+        marcarError(ancla || campo, entero && !fuera
+            ? `${etiqueta} va sin decimales.`
+            : `${etiqueta} tiene que estar ${rango}.`, [campo]);
+        return undefined;
+    }
+    const factor = 10 ** decimales;
+    return entero ? numero : Math.round(numero * factor) / factor;
 }
 
 function quitarError(p, campos) {

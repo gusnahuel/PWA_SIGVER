@@ -5,10 +5,10 @@
  * Si el banco ya tiene unidades, el paso arranca con un resumen y «¿cambió algo?»:
  * casi siempre es solo revisar.
  */
-import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=142';
+import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=143';
 import {
     abrirModal, cerrarModal, confirmar, limpiarErrores, marcarError, registrarAcciones, showToast,
-} from './ui.js?v=142';
+} from './ui.js?v=143';
 
 const FOTOS = ['equipo', 'placa', 'control'];
 const CAMPOS = {
@@ -100,7 +100,17 @@ export function revisarElementos() {
     document.getElementById('lista-elementos').querySelector('button')?.focus();
 }
 
+// Las lecturas del control (lecturas.js) se toman por unidad: se les avisa la lista actual
+function avisarUnidades() {
+    document.dispatchEvent(new CustomEvent('sigver:unidades', {
+        detail: elementos.map((e, i) => ({
+            id: e.id, nombre: e.identificador_elemento || `Unidad ${i + 1}`, ultimo_contador: e.ultimo_contador ?? null,
+        })),
+    }));
+}
+
 function actualizarLista() {
+    avisarUnidades();
     const cuenta = document.getElementById('reg-elem-cuenta');
     cuenta.textContent = elementos.length ? unidades(elementos.length) : 'Sin datos';
     pintarResumen();

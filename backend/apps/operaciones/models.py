@@ -6,6 +6,7 @@ import uuid
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.contrib.gis.db import models as gis_models
 from django.db import models
 from django.utils import timezone
@@ -133,6 +134,25 @@ class Verificacion(models.Model):
     observaciones_control_unico = models.TextField(blank=True)
     observaciones = models.TextField(blank=True)
 
+    # Ajustes del control (con control individual, los de las unidades suelen ser
+    # iguales; si no, se marca «distintos» y se detalla en las observaciones)
+    tension_referencia_v = models.DecimalField(
+        'tensión de referencia (V)', max_digits=4, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('90')), MaxValueValidator(Decimal('140'))],
+        help_text='En la base de 120 V del control')
+    ancho_banda_v = models.DecimalField(
+        'ancho de banda (V)', max_digits=3, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0.5')), MaxValueValidator(Decimal('10'))])
+    temporizacion_s = models.PositiveSmallIntegerField(
+        'temporización (s)', null=True, blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(600)])
+    AJUSTES = [
+        ('CONFORMES', 'Coinciden con los aprobados'),
+        ('DISTINTOS', 'Distintos de los aprobados'),
+        ('NO_VERIFICADOS', 'No se pudieron comparar'),
+    ]
+    ajustes_control = models.CharField('ajustes del control', max_length=15, choices=AJUSTES, blank=True)
+
     # Fotos
     foto_frontal = models.ImageField(upload_to='verificaciones/frontal/%Y/%m/', null=True, blank=True)
     foto_entorno = models.ImageField(upload_to='verificaciones/entorno/%Y/%m/', null=True, blank=True)
@@ -234,6 +254,27 @@ class VerificacionETC(models.Model):
     )
     foto = models.ImageField(upload_to='verificaciones_etc/%Y/%m/', null=True, blank=True)
 
+    # Estado operativo y prueba de telemando (vacío: no se registró)
+    MODO = [('REMOTO', 'Remoto'), ('LOCAL', 'Local')]
+    modo_operacion = models.CharField('modo de operación', max_length=10, choices=MODO, blank=True,
+                                      help_text='En «local» el centro de operaciones no lo puede telecomandar')
+    RECIERRE = [('HABILITADO', 'Habilitado'), ('BLOQUEADO', 'Bloqueado'), ('NO_APLICA', 'No aplica')]
+    recierre = models.CharField(max_length=10, choices=RECIERRE, blank=True)
+    PRUEBA = [
+        ('APERTURA_CIERRE', 'Apertura y cierre'),
+        ('SOLO_LECTURA', 'Solo lectura de estado'),
+        ('NO_REALIZADA', 'No se hizo'),
+    ]
+    prueba_telemando = models.CharField('prueba de telemando', max_length=15, choices=PRUEBA, blank=True)
+    RESULTADO_PRUEBA = [('OK', 'Respondió bien'), ('FALLA', 'Falló')]
+    resultado_telemando = models.CharField('resultado del telemando', max_length=5,
+                                           choices=RESULTADO_PRUEBA, blank=True)
+    operador_cod = models.CharField('operador del COD', max_length=100, blank=True,
+                                    help_text='Quién confirmó la prueba desde el centro de operaciones')
+    tension_bateria_v = models.DecimalField(
+        'tensión de la batería (V)', max_digits=4, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0')), MaxValueValidator(Decimal('60'))])
+
     client_uuid = models.UUIDField(unique=True)
     synced_at = models.DateTimeField(auto_now_add=True)
 
@@ -247,6 +288,70 @@ class VerificacionETC(models.Model):
 
     def __str__(self):
         return f"Verificación ETC {self.id_verificacion}"
+
+
+# =====================================================
+# LECTURAS DE CADA UNIDAD DEL REGULADOR
+# =====================================================
+
+class LecturaUnidad(models.Model):
+    """
+    Lo que se lee en cada unidad del banco en una visita: contador de
+    operaciones, posición del tap, arrastradores y modo del control.
+    Los datos de placa están en ElementoEquipo; esto cambia en cada visita.
+    """
+    TAP_MAXIMO = 16
+    VALIDAR_TAP = [MinValueValidator(-TAP_MAXIMO), MaxValueValidator(TAP_MAXIMO)]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    verificacion = models.ForeignKey(Verificacion, on_delete=models.CASCADE, related_name='lecturas_unidades')
+    # PROTECT: borrar una unidad con lecturas perdería su historial de operaciones
+    elemento = models.ForeignKey('inventario.ElementoEquipo', on_delete=models.PROTECT,
+                                 related_name='lecturas', verbose_name='unidad')
+    contador_operaciones = models.PositiveIntegerField(
+        'contador de operaciones', null=True, blank=True, validators=[MaxValueValidator(99_999_999)])
+    posicion_tap = models.SmallIntegerField(
+        'posición del tap', null=True, blank=True, validators=VALIDAR_TAP,
+        help_text='De -16 (16 bajar) a +16 (16 subir); 0 es neutro')
+    tap_maximo = models.SmallIntegerField('arrastrador máximo', null=True, blank=True, validators=VALIDAR_TAP)
+    tap_minimo = models.SmallIntegerField('arrastrador mínimo', null=True, blank=True, validators=VALIDAR_TAP)
+    arrastradores_repuestos = models.BooleanField('arrastradores repuestos', null=True, blank=True)
+    MODO = [('AUTOMATICO', 'Automático'), ('MANUAL', 'Manual')]
+    modo_control = models.CharField('modo del control', max_length=10, choices=MODO, blank=True)
+
+    class Meta:
+        verbose_name = 'Lectura de unidad'
+        verbose_name_plural = 'Lecturas de unidades'
+        ordering = ['elemento__identificador_elemento', 'elemento_id']
+        constraints = [
+            models.UniqueConstraint(fields=['verificacion', 'elemento'], name='una_lectura_por_unidad'),
+        ]
+        indexes = [models.Index(fields=['elemento', 'verificacion'])]
+
+    def __str__(self):
+        return f'{self.elemento} en {self.verificacion}'
+
+    @staticmethod
+    def texto_tap(valor):
+        """0 → «N», 5 → «5 subir», -3 → «3 bajar»."""
+        if valor is None:
+            return ''
+        if valor == 0:
+            return 'N'
+        return f'{abs(valor)} {"subir" if valor > 0 else "bajar"}'
+
+    def lectura_anterior(self):
+        """La lectura de la misma unidad en la visita previa (para comparar)."""
+        return (LecturaUnidad.objects
+                .filter(elemento_id=self.elemento_id,
+                        verificacion__fecha_verificacion__lt=self.verificacion.fecha_verificacion)
+                .order_by('-verificacion__fecha_verificacion').first())
+
+    def operaciones_desde_anterior(self):
+        anterior = self.lectura_anterior()
+        if anterior is None or anterior.contador_operaciones is None or self.contador_operaciones is None:
+            return None
+        return self.contador_operaciones - anterior.contador_operaciones
 
 
 # =====================================================

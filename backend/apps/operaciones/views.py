@@ -28,7 +28,7 @@ from apps.usuarios.permisos import (
 )
 from . import geo, reclamos
 from .models import (
-    PuntoInspeccionTermografia, Reclamo, TipoFallaETC, Verificacion, VerificacionETC,
+    LecturaUnidad, PuntoInspeccionTermografia, Reclamo, TipoFallaETC, Verificacion, VerificacionETC,
 )
 from .serializers import (
     PersonalSerializer, PuntoInspeccionTermografiaSerializer, ReclamoSerializer,
@@ -251,6 +251,33 @@ def _ubicacion_del_acta(verificacion):
     }
 
 
+def _lecturas_del_acta(verificacion):
+    """Lecturas de cada unidad, con textos listos para el acta."""
+    texto = LecturaUnidad.texto_tap
+    filas = []
+    for n, lectura in enumerate(verificacion.lecturas_unidades.select_related('elemento'), start=1):
+        diferencia = lectura.operaciones_desde_anterior()
+        if diferencia is None:
+            diferencia_txt = '—'
+        elif diferencia < 0:
+            diferencia_txt = 'El contador bajó'
+        else:
+            diferencia_txt = f'+{diferencia}'
+        hay_arrastradores = lectura.tap_minimo is not None or lectura.tap_maximo is not None
+        filas.append({
+            'unidad': lectura.elemento.identificador_elemento or f'Unidad {n}',
+            'contador': lectura.contador_operaciones,
+            'diferencia': diferencia_txt,
+            'tap': texto(lectura.posicion_tap),
+            'arrastradores': (f'{texto(lectura.tap_minimo) or "?"} / {texto(lectura.tap_maximo) or "?"}'
+                              if hay_arrastradores else '—'),
+            'repuestos': lectura.arrastradores_repuestos,
+            'modo': lectura.get_modo_control_display(),
+            'manual': lectura.modo_control == 'MANUAL',
+        })
+    return filas
+
+
 @staff_member_required
 def generar_informe_pdf(request, tipo, id):
     """Acta PDF de una verificación. Solo accesible desde el admin (usuarios staff)."""
@@ -283,7 +310,8 @@ def generar_informe_pdf(request, tipo, id):
         contexto = {'tipo': 'REGULADOR', 'nombre_tipo': 'Regulador de tensión',
                     'mediciones': verificacion.mediciones_termografia.select_related('punto').order_by('fecha_hora'),
                     'ensayos': verificacion.ensayos_pat.prefetch_related('lecturas'),
-                    'elementos': verificacion.componente.elementos.all() if verificacion.componente_id else []}
+                    'elementos': verificacion.componente.elementos.all() if verificacion.componente_id else [],
+                    'lecturas': _lecturas_del_acta(verificacion)}
         fotos += [(f'Ensayo PAT {n}', imagen_a_base64(e.foto))
                   for n, e in enumerate(contexto['ensayos'], start=1) if e.foto]
     else:

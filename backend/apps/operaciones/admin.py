@@ -22,7 +22,7 @@ from . import geo, indicadores, reclamos
 from .models import (
     TipoFallaETC, Verificacion, VerificacionETC,
     PuntoInspeccionTermografia, MedicionTermografia,
-    EnsayoPAT, LecturaPAT, Reclamo, HistorialReclamo,
+    EnsayoPAT, LecturaPAT, LecturaUnidad, Reclamo, HistorialReclamo,
 )
 
 
@@ -105,18 +105,48 @@ class EnsayoPATInline(InmutableSalvoAdminEAM, admin.TabularInline):
     show_change_link = True  # las lecturas se ven dentro del ensayo
 
 
+class LecturaUnidadInline(InmutableSalvoAdminEAM, admin.TabularInline):
+    model = LecturaUnidad
+    extra = 0
+    fields = ('elemento', 'contador_operaciones', 'operaciones', 'tap', 'arrastradores',
+              'arrastradores_repuestos', 'modo_control')
+    readonly_fields = ('operaciones', 'tap', 'arrastradores')
+    can_delete = False
+    verbose_name_plural = 'Lecturas de las unidades'
+
+    @admin.display(description='Desde la visita anterior')
+    def operaciones(self, obj):
+        diferencia = obj.operaciones_desde_anterior() if obj.pk else None
+        if diferencia is None:
+            return '—'
+        if diferencia < 0:
+            return 'El contador bajó: ¿se cambió el control?'
+        return f'+{diferencia} operaciones'
+
+    @admin.display(description='Tap')
+    def tap(self, obj):
+        return LecturaUnidad.texto_tap(obj.posicion_tap) or '—'
+
+    @admin.display(description='Arrastradores (mín. / máx.)')
+    def arrastradores(self, obj):
+        if obj.tap_minimo is None and obj.tap_maximo is None:
+            return '—'
+        return f'{LecturaUnidad.texto_tap(obj.tap_minimo) or "?"} / {LecturaUnidad.texto_tap(obj.tap_maximo) or "?"}'
+
+
 @admin.register(Verificacion)
 class VerificacionAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISModelAdmin):
     list_display = ('id_verificacion', 'sitio', 'fecha_verificacion', 'responsable',
                     'estado', 'requiere_reclamo', 'informe')
-    list_filter = ('estado_sitio', 'estado_componente', 'requiere_reclamo', 'agencia_responsable', 'responsable',
+    list_filter = ('estado_sitio', 'estado_componente', 'ajustes_control', 'lecturas_unidades__modo_control',
+                   'requiere_reclamo', 'agencia_responsable', 'responsable',
                    'tipo_banco_verificado', 'tipo_control_verificado')
     list_select_related = ('sitio', 'componente', 'responsable')
     search_fields = ('id_verificacion', 'sitio__id_sitio', 'componente__id_componente',
                      'responsable__nombre_completo')
     date_hierarchy = 'fecha_verificacion'
     list_per_page = 25
-    inlines = [MedicionTermografiaInline, EnsayoPATInline]
+    inlines = [LecturaUnidadInline, MedicionTermografiaInline, EnsayoPATInline]
     readonly_fields = ('synced_at', 'boton_pdf', 'fotos', 'distancia_gps', 'agencia_responsable')
     fieldsets = (
         ('Identificación', {'fields': ('id_verificacion', 'sitio', 'componente', 'fecha_verificacion',
@@ -126,6 +156,8 @@ class VerificacionAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISM
                                          'observaciones_control_unico', 'observaciones')}),
         ('Regulador y control', {'fields': ('estado_componente', 'observaciones_componente',
                                             'estado_control', 'observaciones_control')}),
+        ('Ajustes del control', {'fields': ('ajustes_control', 'tension_referencia_v',
+                                            'ancho_banda_v', 'temporizacion_s')}),
         ('Fotos', {'fields': ('fotos', 'foto_frontal', 'foto_entorno', 'foto_control_unico')}),
         ('Ubicación GPS', {'fields': ('distancia_gps', 'ubicacion_coincide', 'ubicacion_capturada'),
                            'description': 'Con GPS, «ubicación coincide» lo calcula el servidor según la distancia.'}),
@@ -162,7 +194,8 @@ class VerificacionAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISM
 class VerificacionETCAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISModelAdmin):
     list_display = ('id_verificacion', 'equipo_etc', 'fecha_verificacion', 'responsable',
                     'resultado', 'informe')
-    list_filter = ('tiene_inconveniente', 'requiere_reclamo', 'agencia_responsable', 'responsable')
+    list_filter = ('tiene_inconveniente', 'modo_operacion', 'resultado_telemando', 'requiere_reclamo',
+                   'agencia_responsable', 'responsable')
     list_select_related = ('equipo_etc', 'responsable')
     search_fields = ('id_verificacion', 'equipo_etc__nro_equipo', 'responsable__nombre_completo')
     date_hierarchy = 'fecha_verificacion'
@@ -173,6 +206,9 @@ class VerificacionETCAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, G
                                        'responsable', 'agencia_responsable', 'boton_pdf')}),
         ('Resultado', {'fields': ('tiene_inconveniente', 'fallas', 'observaciones',
                                   'requiere_reclamo', 'prioridad')}),
+        ('Estado operativo y telemando', {'fields': ('modo_operacion', 'recierre', 'prueba_telemando',
+                                                     'resultado_telemando', 'operador_cod',
+                                                     'tension_bateria_v')}),
         ('Foto', {'fields': ('vista_foto', 'foto')}),
         ('Ubicación GPS', {'fields': ('distancia_gps', 'ubicacion_coincide', 'ubicacion_capturada'),
                            'description': 'Con GPS, «ubicación coincide» lo calcula el servidor según la distancia.'}),

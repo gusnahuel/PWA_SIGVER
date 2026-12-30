@@ -500,6 +500,15 @@ button { cursor: pointer; }
 }
 .form-row { display: flex; gap: 12px; }
 .form-row > .form-group, .form-row > .campo { flex: 1; min-width: 0; }
+.form-row-3 { gap: 8px; }
+
+/* Lecturas del control: un bloque por unidad del banco */
+.lectura-unidad {
+    padding: 12px; margin-bottom: 12px;
+    border-radius: var(--radius-md); background: var(--surface-muted);
+}
+.lectura-unidad .med-titulo { margin-bottom: 8px; }
+.lectura-unidad .campo { margin-bottom: 10px; }
 
 .form-group { margin-bottom: 16px; }
 .form-group > label,

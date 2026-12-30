@@ -25,6 +25,7 @@ class GrupoSupervisoresTests(TestCase):
         codenames = set(grupo.permissions.values_list('codename', flat=True))
         self.assertIn('change_reclamo', codenames)
         self.assertIn('view_verificacion', codenames)
+        self.assertIn('view_lecturaunidad', codenames)   # lecturas del control, dentro de la verificación
         self.assertIn('change_sitio', codenames)
         self.assertNotIn('change_verificacion', codenames)
         self.assertNotIn('delete_reclamo', codenames)

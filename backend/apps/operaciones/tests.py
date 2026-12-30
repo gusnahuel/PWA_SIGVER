@@ -24,7 +24,7 @@ from apps.inventario.models import (
 from apps.usuarios.models import Usuario
 from . import reclamos
 from .models import (
-    EnsayoPAT, LecturaPAT, MedicionTermografia, PuntoInspeccionTermografia,
+    EnsayoPAT, LecturaPAT, LecturaUnidad, MedicionTermografia, PuntoInspeccionTermografia,
     Reclamo, Verificacion, VerificacionETC, nivel_termografico,
 )
 
@@ -1562,3 +1562,161 @@ class RevisionExternaTests(BaseSigverTest):
         res = self.cliente(self.supervisor).patch(f'{self.url_rec}{reclamo.id}/', {
             'responsable_asignado': str(self.personal_otro.id)}, format='json')
         self.assertEqual(res.status_code, 400)
+
+
+class LecturasDelControlTests(BaseSigverTest):
+    """Contador, tap y arrastradores por unidad; ajustes del control; telemando y batería del ETC."""
+    url_reg = '/api/operaciones/verificaciones/'
+    url_etc = '/api/operaciones/verificaciones-etc/'
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.unidad = ElementoEquipo.objects.create(componente=cls.componente, identificador_elemento='Fase R')
+
+    def lectura(self, **extra):
+        datos = {'elemento': str(self.unidad.id), 'contador_operaciones': 15230, 'posicion_tap': 3,
+                 'tap_maximo': 8, 'tap_minimo': -2, 'arrastradores_repuestos': True, 'modo_control': 'AUTOMATICO'}
+        datos.update(extra)
+        return datos
+
+    def enviar(self, lecturas, cuando=None, **extra):
+        datos = self.datos_regulador(lecturas_unidades=json.dumps(lecturas), **extra)
+        if cuando:
+            datos['fecha_verificacion'] = cuando.isoformat()
+        return self.cliente(self.tecnico).post(self.url_reg, datos, format='multipart')
+
+    def datos_etc(self, **extra):
+        datos = {
+            'id_verificacion': f'VERIF-ETC-{uuid.uuid4().hex[:8]}', 'client_uuid': str(uuid.uuid4()),
+            'equipo_etc': str(self.equipo.id), 'fecha_verificacion': timezone.now().isoformat(),
+            'tiene_inconveniente': 'false', 'observaciones': '', 'requiere_reclamo': 'false', 'prioridad': '',
+        }
+        datos.update(extra)
+        return datos
+
+    # --- Regulador ---
+    def test_lectura_y_ajustes_se_guardan(self):
+        res = self.enviar([self.lectura()], tension_referencia_v='122.55', ancho_banda_v='2', temporizacion_s='45',
+                          ajustes_control='CONFORMES')
+        self.assertEqual(res.status_code, 201, res.data)
+        v = Verificacion.objects.get(client_uuid=res.data['client_uuid'])
+        self.assertEqual(str(v.tension_referencia_v), '122.6')   # decimales de más: se redondea
+        self.assertEqual((v.ancho_banda_v, v.temporizacion_s, v.ajustes_control), (2, 45, 'CONFORMES'))
+        lectura = v.lecturas_unidades.get()
+        self.assertEqual((lectura.contador_operaciones, lectura.posicion_tap, lectura.tap_maximo,
+                          lectura.tap_minimo, lectura.modo_control), (15230, 3, 8, -2, 'AUTOMATICO'))
+
+    def test_lectura_de_unidad_nueva_en_la_misma_verificacion(self):
+        nueva = str(uuid.uuid4())
+        elementos = [{'id': nueva, 'clave': nueva, 'marca': 'TOSHIBA'}]
+        datos = self.datos_regulador(elementos=json.dumps(elementos),
+                                     lecturas_unidades=json.dumps([self.lectura(elemento=nueva)]))
+        res = self.cliente(self.tecnico).post(self.url_reg, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(LecturaUnidad.objects.get().elemento.marca, 'TOSHIBA')
+
+    def test_lectura_de_unidad_ajena_se_rechaza(self):
+        otro = Componente.objects.create(id_componente='COMP-AJENO', sitio=self.sitio)
+        ajena = ElementoEquipo.objects.create(componente=otro)
+        for elemento in (str(ajena.id), str(uuid.uuid4())):
+            res = self.enviar([self.lectura(elemento=elemento)])
+            self.assertEqual(res.status_code, 400)
+            self.assertIn('lecturas_unidades', res.data)
+        self.assertFalse(Verificacion.objects.exists())
+
+    def test_dos_lecturas_de_la_misma_unidad_se_rechazan(self):
+        res = self.enviar([self.lectura(), self.lectura()])
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('lecturas_unidades', res.data)
+
+    def test_tap_imposible_o_fuera_de_los_arrastradores_se_rechaza(self):
+        for mal in ({'posicion_tap': 17}, {'tap_minimo': 5, 'tap_maximo': 2},
+                    {'posicion_tap': 9, 'tap_maximo': 8}, {'contador_operaciones': -1}):
+            res = self.enviar([self.lectura(**mal)])
+            self.assertEqual(res.status_code, 400, mal)
+        self.assertFalse(Verificacion.objects.exists())
+
+    def test_ajustes_fuera_de_rango_se_rechazan(self):
+        res = self.enviar([], tension_referencia_v='180')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('tension_referencia_v', res.data)
+
+    def test_sin_lecturas_sigue_funcionando(self):
+        # Las verificaciones guardadas sin señal con la versión anterior de la app no traen lecturas
+        res = self.cliente(self.tecnico).post(self.url_reg, self.datos_regulador(), format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+
+    def test_operaciones_desde_la_visita_anterior(self):
+        hace_un_mes = timezone.now() - timedelta(days=30)
+        self.assertEqual(self.enviar([self.lectura(contador_operaciones=15000)], cuando=hace_un_mes).status_code, 201)
+        self.assertEqual(self.enviar([self.lectura(contador_operaciones=15230)]).status_code, 201)
+        ultima = LecturaUnidad.objects.get(contador_operaciones=15230)
+        self.assertEqual(ultima.operaciones_desde_anterior(), 230)
+        self.assertIsNone(LecturaUnidad.objects.get(contador_operaciones=15000).operaciones_desde_anterior())
+
+    def test_el_mapa_muestra_el_ultimo_contador(self):
+        self.enviar([self.lectura(contador_operaciones=15000)], cuando=timezone.now() - timedelta(days=30))
+        self.enviar([self.lectura(contador_operaciones=15230)])
+        res = self.cliente(self.tecnico).get('/api/inventario/sitios/')
+        sitio = next(f for f in res.data['features'] if f['id'] == str(self.sitio.id))
+        self.assertEqual(sitio['properties']['elementos'][0]['ultimo_contador'], 15230)
+
+    def test_el_acta_muestra_las_lecturas(self):
+        self.enviar([self.lectura(contador_operaciones=15000)], cuando=timezone.now() - timedelta(days=30))
+        res = self.enviar([self.lectura(contador_operaciones=15230, modo_control='MANUAL')],
+                          ajustes_control='DISTINTOS', tension_referencia_v='120')
+        v = Verificacion.objects.get(client_uuid=res.data['client_uuid'])
+        from .views import _lecturas_del_acta
+        fila = _lecturas_del_acta(v)[0]
+        self.assertEqual((fila['unidad'], fila['diferencia'], fila['tap'], fila['arrastradores'], fila['manual']),
+                         ('Fase R', '+230', '3 subir', '2 bajar / 8 subir', True))
+        self.client.force_login(self.supervisor)
+        pdf = self.client.get(reverse('generar_pdf', args=['regulador', v.id]))
+        self.assertEqual(pdf.status_code, 200)
+        admin = self.client.get(reverse('admin:operaciones_verificacion_change', args=[v.pk]))
+        self.assertContains(admin, '+230 operaciones')
+        self.assertContains(admin, 'Distintos de los aprobados')
+
+    # --- ETC ---
+    def test_etc_telemando_y_bateria_se_guardan(self):
+        datos = self.datos_etc(modo_operacion='REMOTO', recierre='HABILITADO', prueba_telemando='APERTURA_CIERRE',
+                               resultado_telemando='OK', operador_cod='Operador COD', tension_bateria_v='24.75')
+        res = self.cliente(self.tecnico).post(self.url_etc, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        v = VerificacionETC.objects.get(client_uuid=datos['client_uuid'])
+        self.assertEqual((v.modo_operacion, v.resultado_telemando, str(v.tension_bateria_v)), ('REMOTO', 'OK', '24.8'))
+        self.assertFalse(v.tiene_inconveniente)
+
+    def test_etc_telemando_fallido_marca_inconveniente(self):
+        datos = self.datos_etc(prueba_telemando='APERTURA_CIERRE', resultado_telemando='FALLA')
+        res = self.cliente(self.tecnico).post(self.url_etc, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertTrue(VerificacionETC.objects.get(client_uuid=datos['client_uuid']).tiene_inconveniente)
+
+    def test_etc_prueba_sin_resultado_se_rechaza(self):
+        res = self.cliente(self.tecnico).post(self.url_etc, self.datos_etc(prueba_telemando='SOLO_LECTURA'),
+                                              format='multipart')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('resultado_telemando', res.data)
+
+    def test_etc_sin_prueba_no_guarda_resultado(self):
+        datos = self.datos_etc(prueba_telemando='NO_REALIZADA', resultado_telemando='FALLA')
+        res = self.cliente(self.tecnico).post(self.url_etc, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        v = VerificacionETC.objects.get(client_uuid=datos['client_uuid'])
+        self.assertEqual(v.resultado_telemando, '')
+        self.assertFalse(v.tiene_inconveniente)
+
+    def test_etc_bateria_fuera_de_rango_se_rechaza(self):
+        res = self.cliente(self.tecnico).post(self.url_etc, self.datos_etc(tension_bateria_v='75'), format='multipart')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('tension_bateria_v', res.data)
+
+    def test_etc_acta_con_telemando(self):
+        datos = self.datos_etc(modo_operacion='LOCAL', prueba_telemando='SOLO_LECTURA', resultado_telemando='OK',
+                               tension_bateria_v='12.1')
+        self.cliente(self.tecnico).post(self.url_etc, datos, format='multipart')
+        v = VerificacionETC.objects.get(client_uuid=datos['client_uuid'])
+        self.client.force_login(self.supervisor)
+        self.assertEqual(self.client.get(reverse('generar_pdf', args=['etc', v.id])).status_code, 200)
