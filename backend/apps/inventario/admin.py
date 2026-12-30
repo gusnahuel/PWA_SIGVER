@@ -6,6 +6,9 @@ from django.contrib.gis.admin import GISModelAdmin
 from django.utils import timezone
 from django.utils.html import format_html
 
+from apps.operaciones.plan_inspeccion import (
+    con_ultima_verificacion_sitio, dias_por_tipo, filtro_vencidos, proxima_inspeccion,
+)
 from apps.usuarios.permisos import filtrar_personal_por_rol
 
 from .models import (
@@ -113,14 +116,60 @@ class AlimentadorAdmin(admin.ModelAdmin):
     search_fields = ('codigo', 'subestacion__nombre')
 
 
+class InspeccionVencidaFilter(admin.SimpleListFilter):
+    """Equipos sin verificar o con la inspección vencida según el plan."""
+    title = 'inspección'
+    parameter_name = 'inspeccion'
+
+    def lookups(self, request, model_admin):
+        return [('vencida', 'Vencida o sin verificar'), ('al_dia', 'Al día')]
+
+    def queryset(self, request, queryset):
+        if self.value() not in ('vencida', 'al_dia'):
+            return queryset
+        vencidos = filtro_vencidos(self.model_admin_campo, dias_por_tipo()[self.model_admin_tipo])
+        return queryset.filter(vencidos) if self.value() == 'vencida' else queryset.exclude(vencidos)
+
+
+class VencidaSitios(InspeccionVencidaFilter):
+    model_admin_campo, model_admin_tipo = 'ultima_verificacion', 'REGULADOR'
+
+
+class VencidaETC(InspeccionVencidaFilter):
+    model_admin_campo, model_admin_tipo = 'fecha_ultima_verificacion', 'ETC'
+
+
+class ProximaInspeccionAdmin:
+    """Columna «Próxima inspección»: en rojo si venció o nunca se verificó."""
+    campo_ultima = tipo_plan = None
+
+    def changelist_view(self, request, extra_context=None):
+        self._dias = dias_por_tipo()[self.tipo_plan]
+        return super().changelist_view(request, extra_context)
+
+    @admin.display(description='Próxima inspección')
+    def proxima(self, obj):
+        dias = getattr(self, '_dias', None) or dias_por_tipo()[self.tipo_plan]
+        fecha = proxima_inspeccion(getattr(obj, self.campo_ultima), dias)
+        if fecha is None:
+            return format_html('<span class="sg-badge sg-sitio-critico">{}</span>', 'Nunca verificado')
+        if fecha < timezone.localdate():
+            return format_html('<span class="sg-badge sg-sitio-critico">Vencida ({})</span>', fecha.strftime('%d/%m/%Y'))
+        return fecha.strftime('%d/%m/%Y')
+
+
 @admin.register(Sitio)
-class SitioAdmin(CargaEnCampoAdmin, GISModelAdmin):
-    list_display = ('id_sitio', 'cod_sitio', 'alimentador', 'agencia', 'estado', 'cargado_por_nombre')
-    list_filter = ('estado_general', CargadoEnCampoFilter, 'agencia', 'alimentador__subestacion')
+class SitioAdmin(ProximaInspeccionAdmin, CargaEnCampoAdmin, GISModelAdmin):
+    campo_ultima, tipo_plan = 'ultima_verificacion', 'REGULADOR'
+    list_display = ('id_sitio', 'cod_sitio', 'alimentador', 'agencia', 'estado', 'proxima', 'cargado_por_nombre')
+    list_filter = ('estado_general', VencidaSitios, CargadoEnCampoFilter, 'agencia', 'alimentador__subestacion')
     list_select_related = ('alimentador', 'agencia')
     search_fields = ('id_sitio', 'cod_sitio')
     readonly_fields = ('created_at', 'updated_at')
     list_per_page = 25
+
+    def get_queryset(self, request):
+        return con_ultima_verificacion_sitio(super().get_queryset(request))
 
     @admin.display(description='Estado', ordering='estado_general')
     def estado(self, obj):
@@ -154,10 +203,12 @@ class ElementoEquipoAdmin(admin.ModelAdmin):
 
 
 @admin.register(EquipoETC)
-class EquipoETCAdmin(CargaEnCampoAdmin, admin.ModelAdmin):
+class EquipoETCAdmin(ProximaInspeccionAdmin, CargaEnCampoAdmin, admin.ModelAdmin):
+    campo_ultima, tipo_plan = 'fecha_ultima_verificacion', 'ETC'
     list_display = ('nro_equipo', 'alimentador', 'estado_seccionador', 'tiene_problema_actual',
-                    'fecha_ultima_verificacion', 'cargado_por_nombre')
-    list_filter = ('estado_seccionador', 'tiene_problema_actual', CargadoEnCampoFilter, 'alimentador__subestacion')
+                    'fecha_ultima_verificacion', 'proxima', 'cargado_por_nombre')
+    list_filter = ('estado_seccionador', 'tiene_problema_actual', VencidaETC, CargadoEnCampoFilter,
+                   'alimentador__subestacion')
     list_select_related = ('alimentador',)
     search_fields = ('nro_equipo',)
     readonly_fields = ('created_at', 'updated_at')

@@ -2,14 +2,14 @@
  * SIGVER - Mapa: capas, marcadores con clustering, filtros, tarjeta del
  * equipo (celular), popup (escritorio) y "mi ubicación".
  */
-import { estado } from './estado.js?v=144';
-import { fetchConToken } from './api.js?v=144';
+import { estado } from './estado.js?v=145';
+import { fetchConToken } from './api.js?v=145';
 import {
     calcularDistanciaMetros, escapeHtml, haceCuanto, nombreSubestacion, rumboCardinal, textoDistancia,
-} from './util.js?v=144';
-import { cerrarMenu, esEscritorio, registrarAcciones, setStatus, showToast } from './ui.js?v=144';
-import { abrirFormularioVerificacion } from './verificacion-etc.js?v=144';
-import { abrirFormularioRegulador } from './verificacion-regulador.js?v=144';
+} from './util.js?v=145';
+import { cerrarMenu, esEscritorio, registrarAcciones, setStatus, showToast } from './ui.js?v=145';
+import { abrirFormularioVerificacion } from './verificacion-etc.js?v=145';
+import { abrirFormularioRegulador } from './verificacion-regulador.js?v=145';
 
 // Nombres para mostrar (con tildes y en minúscula salvo la primera letra);
 // un código que no esté acá se muestra igual, pasado a frase
@@ -26,7 +26,7 @@ const frase = (codigo) => {
 const API_INVENTARIO = '/api/inventario';
 const CENTRO_PARAGUAY = [-27.16, -56.24];
 const ZOOM_INICIAL = 10;
-const DIAS_SIN_VERIFICAR = 30;
+const DIAS_SIN_VERIFICAR = 30;   // solo si el servidor no mandó el plan (mapa guardado por una versión anterior)
 const ESTADOS_SITIO_PROBLEMA = ['OBSERVADO', 'CRITICO', 'FUERA_SERVICIO'];
 
 let controlCapas = null;
@@ -47,11 +47,14 @@ function tieneProblema(props) {
         : !!props.tiene_problema_actual;
 }
 
+// Inspección vencida según el plan de su tipo de equipo (los días los manda el servidor).
+// Un mapa guardado por una versión anterior no trae la fecha de los reguladores (no se
+// sabe) ni los días (para los ETC vale el plazo fijo de antes).
 function sinVerificar(props) {
-    if (props.tipo === 'REGULADOR') return false; // el inventario de sitios no informa la fecha
+    if (props.tipo === 'REGULADOR' && props.dias_inspeccion === undefined) return false;
     if (!props.fecha_ultima_verificacion) return true;
     const dias = (Date.now() - new Date(props.fecha_ultima_verificacion)) / 86400000;
-    return dias > DIAS_SIN_VERIFICAR;
+    return dias > (props.dias_inspeccion ?? DIAS_SIN_VERIFICAR);
 }
 
 // ==========================================
@@ -249,7 +252,8 @@ function htmlPopupEscritorio(f) {
     const filas = esReg
         ? [['fa-barcode', 'Código', p.cod_sitio], ['fa-industry', 'Estación', nombreSubestacion(p)],
            ['fa-tower-broadcast', 'Alimentador', p.alimentador_codigo],
-           ['fa-circle-info', 'Estado', p.estado_general || 'Sin dato']]
+           ['fa-circle-info', 'Estado', p.estado_general || 'Sin dato'],
+           ['fa-calendar-check', 'Última verif.', haceCuanto(p.fecha_ultima_verificacion)]]
         : [['fa-industry', 'Estación', nombreSubestacion(p)], ['fa-tower-broadcast', 'Alimentador', p.alimentador_codigo],
            ['fa-circle-info', 'Estado', p.estado_seccionador],
            ['fa-calendar-check', 'Última verif.', haceCuanto(p.fecha_ultima_verificacion)]];
@@ -295,7 +299,7 @@ export function mostrarTarjetaEquipo(f) {
         datos = [
             ['Alimentador', p.alimentador_codigo, ''],
             ['Código', p.cod_sitio || '-', ''],
-            ['Banco', p.configuracion_banco ? frase(p.configuracion_banco) : '-', ''],
+            ['Última verif.', haceCuanto(p.fecha_ultima_verificacion), sinVerificar(p) ? 'alerta' : ''],
         ];
         botonVerificar = `data-accion="verificar-regulador" data-id="${escapeHtml(p.componente_id)}" data-codigo="${escapeHtml(p.id_sitio)}"`;
     } else {

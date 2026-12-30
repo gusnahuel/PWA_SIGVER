@@ -9,6 +9,9 @@
     --tap: 48px; /* alto mínimo de botones táctiles */
 }
 
+/* «hidden» oculta siempre, aunque la clase defina display (.form-row es flex) */
+[hidden] { display: none !important; }
+
 * {
     box-sizing: border-box;
     margin: 0;

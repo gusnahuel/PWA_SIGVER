@@ -2,11 +2,11 @@
  * SIGVER - Mediciones del formulario de reguladores (paso 4):
  * termografías y ensayos de puesta a tierra (PAT), con alta, edición y borrado.
  */
-import { fetchConToken } from './api.js?v=144';
-import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=144';
+import { fetchConToken } from './api.js?v=145';
+import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=145';
 import {
     abrirModal, cerrarModal, confirmar, leerNumero, limpiarErrores, marcarError, registrarAcciones, showToast,
-} from './ui.js?v=144';
+} from './ui.js?v=145';
 
 // Límites de cada valor: los de la base de datos (2 decimales) más los físicos
 // (una distancia, corriente o resistencia no es negativa). Si un valor no entra,
@@ -33,10 +33,27 @@ let indiceEdicionPat = -1;
 
 // Copias para el envío y el resumen (el formulario no modifica las listas)
 export function obtenerTermografias() { return [...termografias]; }
+
+// Condiciones de la termografía (null si la carga no es válida: ya quedó marcada)
+const CARGA = { etiqueta: 'La carga', min: 0, max: 200, unidad: '%', entero: true };
+export function obtenerCondicionesTermografia() {
+    const carga = leerNumero(document.getElementById('reg-term-carga'), CARGA);
+    if (carga === undefined) return null;
+    return {
+        termografia_carga_pct: carga === null ? '' : carga,
+        termografia_cielo: document.getElementById('reg-term-cielo').value,
+        termografia_viento: document.getElementById('reg-term-viento').value,
+    };
+}
+document.getElementById('reg-term-carga').addEventListener('input', (e) => {
+    const carga = Number(e.target.value);
+    document.getElementById('reg-term-carga-aviso').hidden = !(e.target.value !== '' && carga < 50);
+});
 export function obtenerEnsayosPat() { return [...ensayosPat]; }
 
 // Al abrir un regulador nuevo o después de guardar
 export function reiniciarMediciones() {
+    document.getElementById('reg-term-carga-aviso').hidden = true;
     termografias = [];
     ensayosPat = [];
     actualizarListaTermografias();

@@ -24,7 +24,8 @@ from apps.inventario.models import (
 from apps.usuarios.models import Usuario
 from . import reclamos
 from .models import (
-    EnsayoPAT, ItemInspeccion, LecturaPAT, LecturaUnidad, MedicionTermografia, PuntoInspeccionTermografia,
+    EnsayoPAT, ItemInspeccion, LecturaPAT, LecturaUnidad, MedicionTermografia, PlanInspeccion,
+    PuntoInspeccionTermografia,
     Reclamo, RespuestaInspeccion, TipoFallaETC, Verificacion, VerificacionETC, nivel_termografico,
 )
 
@@ -1874,3 +1875,132 @@ class InspeccionYMedicionesTests(BaseSigverTest):
         self.assertFalse(admin_items.has_delete_permission(req, self.item('R-T01')))
         self.assertTrue(admin_items.has_delete_permission(req, self.item('R-T02')))
         self.assertTrue(RespuestaInspeccion.objects.exists())
+
+
+class ManiobraAjustesYPlanTests(BaseSigverTest):
+    """Maniobra y seguridad, más ajustes del control, estado del ETC, fallas automáticas y plan de inspección."""
+    url_reg = '/api/operaciones/verificaciones/'
+    url_etc = '/api/operaciones/verificaciones-etc/'
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._media = tempfile.mkdtemp()
+        cls._override = override_settings(MEDIA_ROOT=cls._media)
+        cls._override.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._override.disable()
+        shutil.rmtree(cls._media, ignore_errors=True)
+        super().tearDownClass()
+
+    def datos_etc(self, **extra):
+        datos = {
+            'id_verificacion': f'VERIF-ETC-{uuid.uuid4().hex[:8]}', 'client_uuid': str(uuid.uuid4()),
+            'equipo_etc': str(self.equipo.id), 'fecha_verificacion': timezone.now().isoformat(),
+            'tiene_inconveniente': 'false', 'observaciones': '', 'requiere_reclamo': 'false', 'prioridad': '',
+        }
+        datos.update(extra)
+        return datos
+
+    def guardar_etc(self, **extra):
+        res = self.cliente(self.tecnico).post(self.url_etc, self.datos_etc(**extra), format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        return VerificacionETC.objects.get(client_uuid=res.data['client_uuid'])
+
+    def test_regulador_guarda_ajustes_maniobra_y_condiciones(self):
+        datos = self.datos_regulador(
+            nro_consignacion='C-77', autorizado_por_cod='Operador Pérez', analisis_seguridad='true',
+            compensacion_r_v='3.5', compensacion_x_v='-1.2', limitador_tension='HABILITADO',
+            limite_superior_v='126', limite_inferior_v='114', flujo_inverso='COGENERACION',
+            factor_potencia='0.92', demanda_maxima_a='140.5',
+            termografia_carga_pct='35', termografia_cielo='SOLEADO', termografia_viento='CALMO')
+        res = self.cliente(self.tecnico).post(self.url_reg, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        v = Verificacion.objects.get(client_uuid=datos['client_uuid'])
+        self.assertEqual((v.nro_consignacion, v.autorizado_por_cod, v.analisis_seguridad), ('C-77', 'Operador Pérez', True))
+        self.assertEqual((str(v.compensacion_r_v), str(v.compensacion_x_v), v.flujo_inverso, str(v.factor_potencia)),
+                         ('3.5', '-1.2', 'COGENERACION', '0.92'))
+        self.assertEqual((v.termografia_carga_pct, v.termografia_cielo), (35, 'SOLEADO'))
+        self.client.force_login(self.supervisor)
+        pdf = self.client.get(reverse('generar_pdf', args=['regulador', v.id]))
+        self.assertEqual(pdf.status_code, 200)
+
+    def test_limites_invertidos_o_fuera_de_rango_se_rechazan(self):
+        for extra, campo in (({'limite_superior_v': '114', 'limite_inferior_v': '126'}, 'limite_inferior_v'),
+                             ({'factor_potencia': '1.5'}, 'factor_potencia'),
+                             ({'compensacion_r_v': '30'}, 'compensacion_r_v')):
+            res = self.cliente(self.tecnico).post(self.url_reg, self.datos_regulador(**extra), format='multipart')
+            self.assertEqual(res.status_code, 400, extra)
+            self.assertIn(campo, res.data)
+
+    def test_etc_discordancia_bateria_y_telemando_agregan_sus_fallas(self):
+        v = self.guardar_etc(posicion_campo='ABIERTO', posicion_scada='CERRADO', test_bateria='FALLA',
+                             prueba_telemando='APERTURA_CIERRE', resultado_telemando='FALLA')
+        self.assertTrue(v.tiene_inconveniente)
+        self.assertEqual(sorted(v.fallas.values_list('numero', flat=True)), [18, 19, 22])
+
+    def test_etc_falla_ya_marcada_no_se_duplica_y_posiciones_iguales_no_agregan(self):
+        f22 = TipoFallaETC.objects.get(numero=22)
+        v = self.guardar_etc(posicion_campo='CERRADO', posicion_scada='CERRADO', test_bateria='FALLA', fallas=[f22.pk])
+        self.assertEqual(list(v.fallas.values_list('numero', flat=True)), [22])
+        v = self.guardar_etc(posicion_campo='CERRADO', posicion_scada='CERRADO', test_bateria='OK')
+        self.assertFalse(v.tiene_inconveniente)
+        self.assertFalse(v.fallas.exists())
+
+    def test_etc_guarda_estado_bateria_eventos_termografia_y_fotos(self):
+        v = self.guardar_etc(
+            proteccion='HABILITADA', falla_tierra='BLOQUEADA', ajustes_proteccion='DISTINTOS',
+            bateria_fecha_instalacion='2024-03-01', registro_eventos_descargado='true',
+            ultimo_evento='Disparo por sobrecorriente 12/11', termografia_punto='Borne fase S',
+            termografia_delta_c='22.5', foto_placa=imagen_de_prueba('placa.jpg'),
+            foto_gabinete=imagen_de_prueba('gabinete.jpg'), nro_consignacion='C-1', analisis_seguridad='false')
+        self.assertEqual((v.proteccion, v.falla_tierra, v.ajustes_proteccion), ('HABILITADA', 'BLOQUEADA', 'DISTINTOS'))
+        self.assertEqual(str(v.bateria_fecha_instalacion), '2024-03-01')
+        self.assertEqual(v.nivel_termografia, 'Nivel 3')
+        self.assertTrue(v.foto_placa and v.foto_gabinete)
+        self.assertIs(v.analisis_seguridad, False)
+        self.client.force_login(self.supervisor)
+        self.assertEqual(self.client.get(reverse('generar_pdf', args=['etc', v.id])).status_code, 200)
+        admin = self.client.get(reverse('admin:operaciones_verificacionetc_change', args=[v.pk]))
+        self.assertContains(admin, 'Nivel 3')
+
+    def test_mapa_trae_la_visita_anterior_del_etc(self):
+        self.guardar_etc(tension_bateria_v='24.1', senal_dbm='-90', contador_operaciones='400')
+        self.guardar_etc(tension_bateria_v='23.5')   # la última no midió señal ni contador
+        res = self.cliente(self.tecnico).get('/api/inventario/equipos/')
+        props = next(f['properties'] for f in res.data['features'] if f['id'] == str(self.equipo.id))
+        self.assertEqual((props['anterior_bateria_v'], props['anterior_senal_dbm'], props['anterior_contador']),
+                         ('23.5', -90, 400))
+
+    def test_plan_de_inspeccion_en_el_mapa(self):
+        PlanInspeccion.objects.filter(tipo_equipo='ETC').update(dias_entre_inspecciones=30)
+        res = self.cliente(self.tecnico).get('/api/inventario/sitios/')
+        sitio = next(f['properties'] for f in res.data['features'] if f['id'] == str(self.sitio.id))
+        self.assertIsNone(sitio['proxima_inspeccion'])         # nunca verificado
+        self.assertIsNone(sitio['fecha_ultima_verificacion'])
+        self.cliente(self.tecnico).post(self.url_reg, self.datos_regulador(), format='multipart')
+        self.guardar_etc()
+        res = self.cliente(self.tecnico).get('/api/inventario/sitios/')
+        sitio = next(f['properties'] for f in res.data['features'] if f['id'] == str(self.sitio.id))
+        self.assertEqual(sitio['proxima_inspeccion'], str(timezone.localdate() + timedelta(days=180)))
+        res = self.cliente(self.tecnico).get('/api/inventario/equipos/')
+        etc = next(f['properties'] for f in res.data['features'] if f['id'] == str(self.equipo.id))
+        self.assertEqual(etc['proxima_inspeccion'], str(timezone.localdate() + timedelta(days=30)))
+        self.assertEqual((etc['dias_inspeccion'], sitio['dias_inspeccion']), (30, 180))
+
+    def test_admin_filtra_inspecciones_vencidas(self):
+        res = self.cliente(self.tecnico).post(self.url_reg, self.datos_regulador(), format='multipart')
+        Verificacion.objects.filter(client_uuid=res.data['client_uuid']).update(
+            fecha_verificacion=timezone.now() - timedelta(days=200))
+        admin_user = Usuario.objects.create_superuser('jefe_plan', password='x')
+        self.client.force_login(admin_user)
+        vencidas = self.client.get(reverse('admin:inventario_sitio_changelist') + '?inspeccion=vencida')
+        self.assertContains(vencidas, 'SIT-TST-1')
+        self.assertContains(vencidas, 'Vencida')
+        PlanInspeccion.objects.filter(tipo_equipo='REGULADOR').update(dias_entre_inspecciones=365)
+        al_dia = self.client.get(reverse('admin:inventario_sitio_changelist') + '?inspeccion=al_dia')
+        self.assertContains(al_dia, 'SIT-TST-1')
+        self.assertEqual(self.client.get(reverse('admin:inventario_equipoetc_changelist') + '?inspeccion=vencida')
+                         .status_code, 200)

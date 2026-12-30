@@ -16,8 +16,8 @@
     <link rel="preload" href="/static/vendor/inter-5.2.5/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
     <!-- Nuestro CSS: variables compartidas con el admin + estilos de la app -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=144">
-    <link rel="stylesheet" href="/static/css/style.css?v=144">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=145">
+    <link rel="stylesheet" href="/static/css/style.css?v=145">
 
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#002f6c">
@@ -142,7 +142,7 @@
     <div id="filtros-mapa" role="toolbar" aria-label="Filtrar equipos">
         <button type="button" class="filtro-chip activo" data-filtro="todos">Todos</button>
         <button type="button" class="filtro-chip" data-filtro="problemas"><span class="punto-rojo"></span>Con problemas</button>
-        <button type="button" class="filtro-chip" data-filtro="sin_verificar">Sin verificar</button>
+        <button type="button" class="filtro-chip" data-filtro="sin_verificar">Inspección vencida</button>
         <button type="button" class="filtro-chip" data-filtro="reguladores">Reguladores</button>
         <button type="button" class="filtro-chip" data-filtro="etc">ETC</button>
     </div>
@@ -303,13 +303,54 @@
                 </select>
             </div>
 
-            <div class="form-group">
-                <label for="verif-orden-trabajo">N.º de orden de trabajo</label>
-                <input type="text" id="verif-orden-trabajo" class="form-control" maxlength="50" autocomplete="off" placeholder="Si tiene. Ej: OT-2026-0153">
-            </div>
+            <details class="tarjeta desplegable" style="margin-bottom: 16px;" id="verif-maniobra">
+                    <summary class="tarjeta-titulo"><span>Orden de trabajo y seguridad</span><span class="chip">Opcional</span></summary>
+                    <div class="form-row">
+                        <div class="campo">
+                            <label for="verif-orden-trabajo" class="field-label">Orden de trabajo</label>
+                            <input type="text" id="verif-orden-trabajo" class="form-control" maxlength="50" autocomplete="off" placeholder="Ej: OT-2026-0153">
+                        </div>
+                        <div class="campo">
+                            <label for="verif-consignacion" class="field-label">Consignación</label>
+                            <input type="text" id="verif-consignacion" class="form-control" maxlength="50" autocomplete="off" placeholder="N.º">
+                        </div>
+                    </div>
+                    <div class="campo">
+                        <label for="verif-autorizado" class="field-label">Autorizó el trabajo (operador del COD)</label>
+                        <input type="text" id="verif-autorizado" class="form-control" maxlength="100" placeholder="Nombre">
+                    </div>
+                    <div class="campo" style="margin-bottom: 0;">
+                        <span class="field-label">Análisis de trabajo seguro</span>
+                        <div class="segmented" data-for="verif-ats"></div>
+                        <select id="verif-ats" hidden>
+                            <option value="true">Hecho</option>
+                            <option value="false" data-color="#d97706">No se hizo</option>
+                            <option value="" selected>No aplica</option>
+                        </select>
+                    </div>
+                </details>
 
             <section class="tarjeta" style="margin-bottom: 16px;">
                 <div class="tarjeta-titulo"><span>Estado operativo</span></div>
+                <div class="campo">
+                    <span class="field-label">Posición en campo</span>
+                    <div class="segmented" data-for="verif-pos-campo"></div>
+                    <select id="verif-pos-campo" hidden>
+                        <option value="CERRADO">Cerrado</option>
+                        <option value="ABIERTO">Abierto</option>
+                        <option value="" selected>No se vio</option>
+                    </select>
+                </div>
+                <div class="campo">
+                    <span class="field-label">Posición en el SCADA (la que ve el COD)</span>
+                    <div class="segmented" data-for="verif-pos-scada"></div>
+                    <select id="verif-pos-scada" hidden>
+                        <option value="CERRADO">Cerrado</option>
+                        <option value="ABIERTO">Abierto</option>
+                        <option value="" selected>No se consultó</option>
+                    </select>
+                    <div class="ayuda" id="verif-discordancia" hidden>No coinciden: se marca la falla F18 (discordancia).</div>
+                </div>
                 <div class="campo">
                     <span class="field-label">Modo de operación</span>
                     <div class="segmented" data-for="verif-modo"></div>
@@ -329,6 +370,26 @@
                         <option value="NO_APLICA">No aplica</option>
                         <option value="" selected>No se vio</option>
                     </select>
+                </div>
+                <div class="form-row">
+                    <div class="campo">
+                        <label for="verif-proteccion" class="field-label">Protección</label>
+                        <select id="verif-proteccion" class="form-control">
+                            <option value="">No se vio</option>
+                            <option value="HABILITADA">Habilitada</option>
+                            <option value="BLOQUEADA">Bloqueada</option>
+                            <option value="NO_APLICA">No aplica</option>
+                        </select>
+                    </div>
+                    <div class="campo">
+                        <label for="verif-falla-tierra" class="field-label">Falla a tierra</label>
+                        <select id="verif-falla-tierra" class="form-control">
+                            <option value="">No se vio</option>
+                            <option value="HABILITADA">Habilitada</option>
+                            <option value="BLOQUEADA">Bloqueada</option>
+                            <option value="NO_APLICA">No aplica</option>
+                        </select>
+                    </div>
                 </div>
                 <div class="campo">
                     <span class="field-label">Prueba de telemando con el COD</span>
@@ -353,15 +414,30 @@
                         <input type="text" id="verif-operador" class="form-control" maxlength="100" placeholder="Nombre">
                     </div>
                 </div>
-                <div class="form-row" style="margin-bottom: 0;">
-                    <div class="campo" style="margin-bottom: 0;">
+                <div class="form-row">
+                    <div class="campo">
                         <label for="verif-bateria" class="field-label">Batería (V)</label>
                         <input type="number" id="verif-bateria" class="form-control" inputmode="decimal" placeholder="Ej: 24,8">
+                        <div class="ayuda" id="verif-bateria-anterior" hidden></div>
                     </div>
-                    <div class="campo" style="margin-bottom: 0;">
+                    <div class="campo">
                         <label for="verif-auxiliar" class="field-label">Tensión auxiliar (V)</label>
                         <input type="number" id="verif-auxiliar" class="form-control" inputmode="decimal" placeholder="Ej: 220">
                     </div>
+                </div>
+                <div class="campo">
+                    <label for="verif-bateria-fecha" class="field-label">Batería instalada en (mes y año, si figura)</label>
+                    <input type="month" id="verif-bateria-fecha" class="form-control">
+                    <div class="ayuda" id="verif-bateria-edad" hidden></div>
+                </div>
+                <div class="campo" style="margin-bottom: 0;">
+                    <span class="field-label">Test de batería del control</span>
+                    <div class="segmented" data-for="verif-test-bateria"></div>
+                    <select id="verif-test-bateria" hidden>
+                        <option value="OK" data-color="#047857">Pasó</option>
+                        <option value="FALLA" data-color="#b91c1c">Falló</option>
+                        <option value="" selected>No se hizo</option>
+                    </select>
                 </div>
             </section>
 
@@ -395,6 +471,7 @@
                     <div class="campo">
                         <label for="verif-senal" class="field-label">Señal (dBm)</label>
                         <input type="number" id="verif-senal" class="form-control" inputmode="numeric" placeholder="Ej: -85">
+                        <div class="ayuda" id="verif-senal-anterior" hidden></div>
                     </div>
                     <div class="campo">
                         <label for="verif-firmware" class="field-label">Firmware</label>
@@ -406,6 +483,7 @@
                     <div class="campo">
                         <label for="verif-contador" class="field-label">Contador de operaciones</label>
                         <input type="number" id="verif-contador" class="form-control" inputmode="numeric" placeholder="Ej: 412">
+                        <div class="ayuda" id="verif-contador-anterior" hidden></div>
                     </div>
                     <div class="campo">
                         <label for="verif-desgaste" class="field-label">Desgaste (%)</label>
@@ -413,6 +491,22 @@
                     </div>
                 </div>
                 <div class="ayuda" style="margin: -4px 0 12px;">El desgaste de contactos lo informa el control de los reconectadores.</div>
+                <div class="campo">
+                    <label for="verif-ajustes-prot" class="field-label">Ajustes de protección</label>
+                    <select id="verif-ajustes-prot" class="form-control">
+                        <option value="">No se vio</option>
+                        <option value="CONFORMES">Coinciden con el estudio de coordinación</option>
+                        <option value="DISTINTOS">Distintos del estudio</option>
+                        <option value="NO_VERIFICADOS">No se compararon</option>
+                    </select>
+                </div>
+                <label class="check-clave" style="margin-bottom: 8px;">
+                    <input type="checkbox" id="verif-eventos"> Descargué el registro de eventos
+                </label>
+                <div class="campo">
+                    <label for="verif-ultimo-evento" class="field-label">Último evento registrado</label>
+                    <input type="text" id="verif-ultimo-evento" class="form-control" maxlength="200" placeholder="Ej: disparo por sobrecorriente el 12/11">
+                </div>
                 <div class="campo" style="margin-bottom: 0;">
                     <span class="field-label">Foto del panel del control</span>
                     <input type="file" id="verif-foto-control" accept="image/*" capture="environment" hidden>
@@ -421,6 +515,35 @@
                     </label>
                     <img id="preview-foto-control" class="photo-preview" alt="Vista previa del panel del control">
                 </div>
+                <div class="form-row" style="margin: 12px 0 0;">
+                    <div class="campo" style="margin-bottom: 0;">
+                        <span class="field-label">Placa</span>
+                        <input type="file" id="verif-foto-placa" accept="image/*" capture="environment" hidden>
+                        <label for="verif-foto-placa" class="photo-drop"><i class="fa-solid fa-camera" aria-hidden="true"></i> Placa</label>
+                        <img id="preview-foto-placa" class="photo-preview" alt="Vista previa de la placa">
+                    </div>
+                    <div class="campo" style="margin-bottom: 0;">
+                        <span class="field-label">Gabinete abierto</span>
+                        <input type="file" id="verif-foto-gabinete" accept="image/*" capture="environment" hidden>
+                        <label for="verif-foto-gabinete" class="photo-drop"><i class="fa-solid fa-camera" aria-hidden="true"></i> Gabinete</label>
+                        <img id="preview-foto-gabinete" class="photo-preview" alt="Vista previa del gabinete abierto">
+                    </div>
+                </div>
+            </details>
+
+            <details class="tarjeta desplegable" id="verif-termografia" style="margin-bottom: 16px;">
+                <summary class="tarjeta-titulo"><span>Termografía de las conexiones</span><span class="chip">Opcional</span></summary>
+                <div class="form-row" style="margin-bottom: 0;">
+                    <div class="campo" style="margin-bottom: 0;">
+                        <label for="verif-term-punto" class="field-label">Punto más caliente</label>
+                        <input type="text" id="verif-term-punto" class="form-control" maxlength="100" placeholder="Ej: borne fase S">
+                    </div>
+                    <div class="campo" style="margin-bottom: 0;">
+                        <label for="verif-term-delta" class="field-label">ΔT (°C)</label>
+                        <input type="number" id="verif-term-delta" class="form-control" inputmode="decimal" placeholder="Ej: 8">
+                    </div>
+                </div>
+                <div class="ayuda" id="verif-term-nivel">Diferencia con una conexión igual de otra fase, o con el ambiente.</div>
             </details>
 
             <section class="tarjeta" style="margin-bottom: 16px;">
@@ -655,11 +778,34 @@
                         <label for="reg-config-obs" class="field-label">Configuración observada</label>
                         <input type="text" id="reg-config-obs" class="form-control" placeholder="Ej: sobre base de metal">
                     </div>
-                    <div class="campo" style="margin: 12px 0 0;">
-                        <label for="reg-orden-trabajo" class="field-label">N.º de orden de trabajo</label>
-                        <input type="text" id="reg-orden-trabajo" class="form-control" maxlength="50" autocomplete="off" placeholder="Si tiene. Ej: OT-2026-0153">
-                    </div>
                 </section>
+
+                <details class="tarjeta desplegable" id="reg-maniobra">
+                    <summary class="tarjeta-titulo"><span>Orden de trabajo y seguridad</span><span class="chip">Opcional</span></summary>
+                    <div class="form-row">
+                        <div class="campo">
+                            <label for="reg-orden-trabajo" class="field-label">Orden de trabajo</label>
+                            <input type="text" id="reg-orden-trabajo" class="form-control" maxlength="50" autocomplete="off" placeholder="Ej: OT-2026-0153">
+                        </div>
+                        <div class="campo">
+                            <label for="reg-consignacion" class="field-label">Consignación</label>
+                            <input type="text" id="reg-consignacion" class="form-control" maxlength="50" autocomplete="off" placeholder="N.º">
+                        </div>
+                    </div>
+                    <div class="campo">
+                        <label for="reg-autorizado" class="field-label">Autorizó el trabajo (operador del COD)</label>
+                        <input type="text" id="reg-autorizado" class="form-control" maxlength="100" placeholder="Nombre">
+                    </div>
+                    <div class="campo" style="margin-bottom: 0;">
+                        <span class="field-label">Análisis de trabajo seguro</span>
+                        <div class="segmented" data-for="reg-ats"></div>
+                        <select id="reg-ats" hidden>
+                            <option value="true">Hecho</option>
+                            <option value="false" data-color="#d97706">No se hizo</option>
+                            <option value="" selected>No aplica</option>
+                        </select>
+                    </div>
+                </details>
 
                 <section class="tarjeta">
                     <div class="tarjeta-titulo"><span>Regulador y control</span></div>
@@ -807,6 +953,60 @@
                         <div class="ayuda">En manual, subir y bajar un paso y volver a automático.</div>
                     </div>
                 </section>
+                <details class="tarjeta desplegable" id="reg-mas-ajustes">
+                    <summary class="tarjeta-titulo"><span>Más ajustes del control</span><span class="chip">Opcional</span></summary>
+                    <div class="form-row">
+                        <div class="campo">
+                            <label for="reg-comp-r" class="field-label">Compensación R (V)</label>
+                            <input type="number" id="reg-comp-r" class="form-control" inputmode="decimal" placeholder="Ej: 3">
+                        </div>
+                        <div class="campo">
+                            <label for="reg-comp-x" class="field-label">Compensación X (V)</label>
+                            <input type="number" id="reg-comp-x" class="form-control" inputmode="decimal" placeholder="Ej: 0">
+                        </div>
+                    </div>
+                    <div class="campo">
+                        <span class="field-label">Limitador de tensión</span>
+                        <div class="segmented" data-for="reg-limitador"></div>
+                        <select id="reg-limitador" hidden>
+                            <option value="HABILITADO">Habilitado</option>
+                            <option value="DESHABILITADO">Deshabilitado</option>
+                            <option value="" selected>No se vio</option>
+                        </select>
+                    </div>
+                    <div class="form-row" id="reg-limites" hidden>
+                        <div class="campo">
+                            <label for="reg-lim-inf" class="field-label">Límite inferior (V)</label>
+                            <input type="number" id="reg-lim-inf" class="form-control" inputmode="decimal" placeholder="Ej: 114">
+                        </div>
+                        <div class="campo">
+                            <label for="reg-lim-sup" class="field-label">Límite superior (V)</label>
+                            <input type="number" id="reg-lim-sup" class="form-control" inputmode="decimal" placeholder="Ej: 126">
+                        </div>
+                    </div>
+                    <div class="campo">
+                        <label for="reg-flujo-inverso" class="field-label">Modo ante flujo inverso</label>
+                        <select id="reg-flujo-inverso" class="form-control">
+                            <option value="">—</option>
+                            <option value="BLOQUEO_DIRECTO">Bloqueo directo</option>
+                            <option value="BLOQUEO_INVERSO">Bloqueo inverso</option>
+                            <option value="BIDIRECCIONAL">Bidireccional</option>
+                            <option value="NEUTRO_INACTIVO">Neutro inactivo</option>
+                            <option value="COGENERACION">Cogeneración</option>
+                            <option value="OTRO">Otro</option>
+                        </select>
+                    </div>
+                    <div class="form-row" style="margin-bottom: 0;">
+                        <div class="campo" style="margin-bottom: 0;">
+                            <label for="reg-fp" class="field-label">Factor de potencia</label>
+                            <input type="number" id="reg-fp" class="form-control" inputmode="decimal" placeholder="Ej: 0,92">
+                        </div>
+                        <div class="campo" style="margin-bottom: 0;">
+                            <label for="reg-demanda" class="field-label">Demanda máx. (A)</label>
+                            <input type="number" id="reg-demanda" class="form-control" inputmode="decimal" placeholder="Ej: 140">
+                        </div>
+                    </div>
+                </details>
             </div>
 
             <!-- PASO 4: MEDICIONES (justo antes del reclamo: son las que deciden si hace falta) -->
@@ -820,6 +1020,31 @@
                     <button type="button" id="btn-add-termografia" class="btn btn-outline btn-block">
                         <i class="fa-solid fa-plus" aria-hidden="true"></i> Agregar punto
                     </button>
+                    <div class="campo" style="margin: 16px 0 12px;">
+                        <label for="reg-term-carga" class="field-label">Carga al medir (% de la nominal)</label>
+                        <input type="number" id="reg-term-carga" class="form-control" inputmode="numeric" placeholder="Ej: 60">
+                        <div class="ayuda" id="reg-term-carga-aviso" hidden>Con poca carga, el ΔT sale más bajo que el real: anotalo en el reclamo si hay un punto caliente.</div>
+                    </div>
+                    <div class="form-row" style="margin-bottom: 0;">
+                        <div class="campo" style="margin-bottom: 0;">
+                            <label for="reg-term-cielo" class="field-label">Cielo</label>
+                            <select id="reg-term-cielo" class="form-control">
+                                <option value="">—</option>
+                                <option value="SOLEADO">Soleado</option>
+                                <option value="NUBLADO">Nublado</option>
+                                <option value="NOCHE">De noche</option>
+                            </select>
+                        </div>
+                        <div class="campo" style="margin-bottom: 0;">
+                            <label for="reg-term-viento" class="field-label">Viento</label>
+                            <select id="reg-term-viento" class="form-control">
+                                <option value="">—</option>
+                                <option value="CALMO">Calmo</option>
+                                <option value="MODERADO">Moderado</option>
+                                <option value="FUERTE">Fuerte</option>
+                            </select>
+                        </div>
+                    </div>
                 </section>
                 <section class="tarjeta">
                     <div class="tarjeta-titulo">
@@ -1224,6 +1449,6 @@
     <script src="/static/vendor/leaflet-1.9.4/leaflet.js"></script>
     <script src="/static/vendor/markercluster-1.5.3/leaflet.markercluster.js"></script>
     <!-- Nuestro JS -->
-    <script type="module" src="/static/js/app.js?v=144"></script>
+    <script type="module" src="/static/js/app.js?v=145"></script>
 </body>
 </html>

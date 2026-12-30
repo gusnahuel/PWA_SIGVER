@@ -5,9 +5,9 @@
  * de la ANDE); se guardan en el celular al abrir la app, para usarlos sin señal.
  * Lo no conforme pide una observación: es lo que lee el supervisor en el acta.
  */
-import { fetchConToken } from './api.js?v=144';
-import { escapeHtml } from './util.js?v=144';
-import { limpiarErrores, marcarError } from './ui.js?v=144';
+import { fetchConToken } from './api.js?v=145';
+import { escapeHtml } from './util.js?v=145';
+import { limpiarErrores, marcarError } from './ui.js?v=145';
 
 const CLAVE = 'sigver_items_inspeccion';
 // [valor, nombre (lector de pantalla, admin y acta), botón]. Los ítems están

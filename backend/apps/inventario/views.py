@@ -11,7 +11,8 @@ from rest_framework import status, viewsets
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
-from apps.operaciones.models import LecturaUnidad
+from apps.operaciones.models import LecturaUnidad, VerificacionETC
+from apps.operaciones.plan_inspeccion import con_ultima_verificacion_sitio
 
 from .models import Alimentador, ElementoEquipo, EquipoETC, Sitio
 from .serializers import (
@@ -65,14 +66,23 @@ class AltaEnCampoMixin:
 
 class EquipoETCViewSet(AltaEnCampoMixin, viewsets.ModelViewSet):
     """ETC del mapa (GeoJSON). POST: alta de un ETC nuevo."""
-    queryset = EquipoETC.objects.select_related('alimentador__subestacion').all()
     serializer_class = EquipoETCSerializer
+
+    def get_queryset(self):
+        def anterior(campo):
+            return Subquery(VerificacionETC.objects.filter(equipo_etc=OuterRef('pk'), **{f'{campo}__isnull': False})
+                            .order_by('-fecha_verificacion').values(campo)[:1])
+        return EquipoETC.objects.select_related('alimentador__subestacion').annotate(
+            anterior_bateria_v=anterior('tension_bateria_v'),
+            anterior_senal_dbm=anterior('senal_dbm'),
+            anterior_contador=anterior('contador_operaciones'),
+        )
     serializer_alta = AltaEquipoETCSerializer
 
 
 class SitioViewSet(AltaEnCampoMixin, viewsets.ModelViewSet):
     """Sitios con regulador (GeoJSON). POST: alta de un regulador nuevo."""
-    queryset = Sitio.objects.select_related('alimentador__subestacion').prefetch_related(
+    queryset = con_ultima_verificacion_sitio(Sitio.objects.select_related('alimentador__subestacion')).prefetch_related(
         Prefetch('componentes__elementos', queryset=ElementoEquipo.objects.annotate(
             ultimo_contador=Subquery(
                 LecturaUnidad.objects.filter(elemento=OuterRef('pk'), contador_operaciones__isnull=False)

@@ -2,17 +2,17 @@
  * SIGVER - Verificación de ETC (equipo telecomandado): formulario simple con
  * foto, fallas y reclamo opcional. Si no hay señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=144';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=144';
-import { estado } from './estado.js?v=144';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=144';
-import { comprimirImagen, generarIdLocal, generarUUID } from './util.js?v=144';
+import { guardarVerificacionOffline } from './db.js?v=145';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=145';
+import { estado } from './estado.js?v=145';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=145';
+import { comprimirImagen, generarIdLocal, generarUUID, nivelTermografico } from './util.js?v=145';
 import {
     abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio, leerNumero, limpiarErrores,
     marcarError, marcarPanelGuardado, protegerPanel, repintarSegmentados, showToast,
-} from './ui.js?v=144';
-import { actualizarContadorPendientes } from './sync.js?v=144';
-import { crearInspeccion } from './inspeccion.js?v=144';
+} from './ui.js?v=145';
+import { actualizarContadorPendientes } from './sync.js?v=145';
+import { crearInspeccion } from './inspeccion.js?v=145';
 
 const inspeccion = crearInspeccion({ contenedorId: 'etc-inspeccion', cuentaId: 'etc-insp-cuenta', tipo: 'ETC' });
 
@@ -35,11 +35,13 @@ export function abrirFormularioVerificacion(equipoId, nroEquipo) {
     cerrarPopupsMapa();
     document.querySelectorAll('.checkbox-falla').forEach((cb) => { cb.checked = false; });
     document.getElementById('preview-foto').style.display = 'none';
-    document.getElementById('preview-foto-control').style.display = 'none';
-    document.getElementById('verif-mas-control').open = false;
+    FOTOS_EXTRA.forEach(([, preview]) => { document.getElementById(preview).style.display = 'none'; });
+    form.querySelectorAll('details').forEach((d) => { d.open = false; });
     inspeccion.reiniciar();
+    actualizarAvisos();
     const equipo = estado.equipos.find((e) => String(e.properties.id ?? e.id) === String(equipoId));
     // Con GPS se sugiere la respuesta (el servidor recalcula y decide); sin GPS vale lo que elija el técnico
+    mostrarAnteriores(equipo?.properties);
     posicionActual = seguirUbicacion('verif', equipo, (posicion, metros) => {
         const select = document.getElementById('verif-ubicacion-coincide');
         if (metros === null || select.dataset.tocado) return;
@@ -119,8 +121,92 @@ function vistaPrevia(inputId, previewId) {
         reader.readAsDataURL(file);
     });
 }
+// [input, vista previa, campo del servidor]
+const FOTOS_EXTRA = [
+    ['verif-foto-control', 'preview-foto-control', 'foto_control'],
+    ['verif-foto-placa', 'preview-foto-placa', 'foto_placa'],
+    ['verif-foto-gabinete', 'preview-foto-gabinete', 'foto_gabinete'],
+];
 vistaPrevia('verif-foto', 'preview-foto');
-vistaPrevia('verif-foto-control', 'preview-foto-control');
+FOTOS_EXTRA.forEach(([input, preview]) => vistaPrevia(input, preview));
+
+// ==========================================
+// Visita anterior (la trae el mapa): el técnico compara con lo que mide hoy
+// ==========================================
+const coma = (n) => String(n).replace('.', ',');
+function mostrarAnteriores(props = {}) {
+    const pistas = [
+        ['verif-bateria-anterior', props.anterior_bateria_v, (v) => `Visita anterior: ${coma(v)} V`],
+        ['verif-senal-anterior', props.anterior_senal_dbm, (v) => `Visita anterior: ${v} dBm`],
+        ['verif-contador-anterior', props.anterior_contador, (v) => `Visita anterior: ${Number(v).toLocaleString('es-PY')}`],
+    ];
+    pistas.forEach(([id, valor, texto]) => {
+        const nodo = document.getElementById(id);
+        nodo.hidden = valor === null || valor === undefined;
+        if (!nodo.hidden) nodo.textContent = texto(valor);
+    });
+}
+
+// ==========================================
+// Fallas que se deducen de lo medido (el servidor también las agrega)
+// ==========================================
+const FALLA_DISCORDANCIA = 18, FALLA_TELEMANDO = 19, FALLA_BATERIA = 22;
+
+function marcarFalla(numero) {
+    const inconveniente = document.getElementById('verif-tiene-inconveniente');
+    if (inconveniente.value !== 'si') {
+        inconveniente.value = 'si';
+        inconveniente.dispatchEvent(new Event('change'));
+        // Solo ese grupo: repintar el formulario entero olvidaría lo que el técnico ya eligió a mano
+        repintarSegmentados(inconveniente.closest('.form-group'));
+    }
+    const falla = JSON.parse(localStorage.getItem('sigver_fallas') || '[]').find((f) => f.numero === numero);
+    const casilla = falla && document.querySelector(`.checkbox-falla[value="${falla.id}"]`);
+    if (casilla) casilla.checked = true;
+}
+
+function actualizarAvisos() {
+    const campo = document.getElementById('verif-pos-campo').value;
+    const scada = document.getElementById('verif-pos-scada').value;
+    const discordancia = Boolean(campo && scada && campo !== scada);
+    document.getElementById('verif-discordancia').hidden = !discordancia;
+    mostrarEdadBateria();
+    mostrarNivelTermografico();
+    return discordancia;
+}
+
+['verif-pos-campo', 'verif-pos-scada'].forEach((id) => document.getElementById(id).addEventListener('change', () => {
+    if (actualizarAvisos()) marcarFalla(FALLA_DISCORDANCIA);
+}));
+document.getElementById('verif-test-bateria').addEventListener('change', (e) => {
+    if (e.target.value === 'FALLA') marcarFalla(FALLA_BATERIA);
+});
+
+// Edad de la batería: con más de 4 años conviene programar el cambio (a confirmar con el manual)
+const ANIOS_BATERIA = 4;
+function mostrarEdadBateria() {
+    const valor = document.getElementById('verif-bateria-fecha').value;   // «2023-04»
+    const nodo = document.getElementById('verif-bateria-edad');
+    nodo.hidden = !valor;
+    if (!valor) return;
+    const [anio, mes] = valor.split('-').map(Number);
+    const hoy = new Date();
+    const meses = (hoy.getFullYear() - anio) * 12 + (hoy.getMonth() + 1 - mes);
+    if (meses < 0) { nodo.textContent = 'La fecha es posterior a hoy.'; return; }
+    const anios = Math.floor(meses / 12);
+    const texto = anios ? `${anios} ${anios === 1 ? 'año' : 'años'}${meses % 12 ? ` y ${meses % 12} meses` : ''}` : `${meses} meses`;
+    nodo.textContent = `Tiene ${texto}.${anios >= ANIOS_BATERIA ? ' Conviene programar el cambio.' : ''}`;
+}
+document.getElementById('verif-bateria-fecha').addEventListener('change', mostrarEdadBateria);
+
+function mostrarNivelTermografico() {
+    const texto = document.getElementById('verif-term-delta').value;
+    const nivel = texto === '' ? '' : nivelTermografico(Number(texto));
+    document.getElementById('verif-term-nivel').textContent = nivel
+        ? `${nivel}${nivel === 'Nivel 3' || nivel === 'Nivel 4' ? ': requiere intervención, considerá generar un reclamo.' : '.'}`
+        : 'Diferencia con una conexión igual de otra fase, o con el ambiente.';
+}
+document.getElementById('verif-term-delta').addEventListener('input', mostrarNivelTermografico);
 
 // La X (.btn-close) la maneja ui.js: pregunta antes de descartar (también si marcó la inspección)
 protegerPanel('sheet-verificacion', { form: document.getElementById('form-verificacion'), extra: () => inspeccion.hayDatos() });
@@ -140,6 +226,7 @@ const LIMITES_ETC = {
     'verif-senal': { etiqueta: 'La señal', min: -140, max: 0, unidad: 'dBm', entero: true },
     'verif-contador': { etiqueta: 'El contador', min: 0, max: 99999999, entero: true },
     'verif-desgaste': { etiqueta: 'El desgaste de contactos', min: 0, max: 100, unidad: '%', decimales: 1 },
+    'verif-term-delta': { etiqueta: 'El ΔT', min: 0, max: 200, unidad: '°C', decimales: 1 },
 };
 
 // Con prueba hecha se pregunta el resultado (sin elegir de antemano) y quién confirmó
@@ -160,14 +247,7 @@ document.getElementById('verif-modo').addEventListener('change', mostrarTelemand
 
 // Si no respondió al telemando, el equipo tiene un inconveniente (F19 en el catálogo)
 document.getElementById('verif-resultado').addEventListener('change', (e) => {
-    if (e.target.value !== 'FALLA') return;
-    const inconveniente = document.getElementById('verif-tiene-inconveniente');
-    if (inconveniente.value !== 'si') {
-        inconveniente.value = 'si';
-        inconveniente.dispatchEvent(new Event('change'));
-        // Solo ese grupo: repintar el formulario entero olvidaría lo que el técnico ya eligió a mano
-        repintarSegmentados(inconveniente.closest('.form-group'));
-    }
+    if (e.target.value === 'FALLA') marcarFalla(FALLA_TELEMANDO);
 });
 
 // Devuelve los datos del estado operativo, o null si hay un error (ya marcado en el campo)
@@ -194,6 +274,12 @@ function leerEstadoOperativo() {
         numeros[id] = valor === null ? '' : valor;
     }
     const texto = (id) => document.getElementById(id).value.trim();
+    const instalada = document.getElementById('verif-bateria-fecha').value;   // «2023-04»
+    if (instalada && new Date(`${instalada}-01T00:00`) > new Date()) {
+        const campo = document.getElementById('verif-bateria-fecha');
+        marcarError(campo, 'La fecha de instalación de la batería es posterior a hoy.', [campo]);
+        return null;
+    }
     return {
         modo_operacion: document.getElementById('verif-modo').value,
         recierre: document.getElementById('verif-recierre').value,
@@ -209,6 +295,20 @@ function leerEstadoOperativo() {
         contador_operaciones: numeros['verif-contador'],
         desgaste_contactos_pct: numeros['verif-desgaste'],
         nro_orden_trabajo: texto('verif-orden-trabajo'),
+        nro_consignacion: texto('verif-consignacion'),
+        autorizado_por_cod: texto('verif-autorizado'),
+        analisis_seguridad: document.getElementById('verif-ats').value,
+        posicion_campo: document.getElementById('verif-pos-campo').value,
+        posicion_scada: document.getElementById('verif-pos-scada').value,
+        proteccion: document.getElementById('verif-proteccion').value,
+        falla_tierra: document.getElementById('verif-falla-tierra').value,
+        ajustes_proteccion: document.getElementById('verif-ajustes-prot').value,
+        bateria_fecha_instalacion: instalada ? `${instalada}-01` : '',
+        test_bateria: document.getElementById('verif-test-bateria').value,
+        registro_eventos_descargado: document.getElementById('verif-eventos').checked ? 'true' : '',
+        ultimo_evento: texto('verif-ultimo-evento'),
+        termografia_punto: texto('verif-term-punto'),
+        termografia_delta_c: numeros['verif-term-delta'],
     };
 }
 
@@ -233,10 +333,13 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
     const prioridad = document.getElementById('verif-prioridad').value;
 
     let fotoArchivo = document.getElementById('verif-foto').files[0];
-    let fotoControl = document.getElementById('verif-foto-control').files[0];
+    const fotosExtra = {};   // { foto_control: File, foto_placa: File, ... }
     try {
         if (fotoArchivo) fotoArchivo = await comprimirImagen(fotoArchivo);
-        if (fotoControl) fotoControl = await comprimirImagen(fotoControl);
+        for (const [input, , campo] of FOTOS_EXTRA) {
+            const archivo = document.getElementById(input).files[0];
+            if (archivo) fotosExtra[campo] = await comprimirImagen(archivo);
+        }
     } catch (err) {
         showToast(err.message, 'error');   // foto que no se puede abrir: hay que cambiarla
         return;
@@ -264,7 +367,7 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
     fallasSeleccionadas.forEach((idFalla) => formData.append('fallas', idFalla));
     if (respuestas.length) formData.append('inspeccion', JSON.stringify(respuestas));
     if (fotoArchivo) formData.append('foto', fotoArchivo);
-    if (fotoControl) formData.append('foto_control', fotoControl);
+    Object.entries(fotosExtra).forEach(([campo, archivo]) => formData.append(campo, archivo));
 
     let guardadoExitoso = false;
     try {
@@ -294,7 +397,7 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
         console.warn('Fallo de red o timeout, guardando offline:', err);
         try {
             await guardarVerificacionOffline({
-                ...datos, fallas: fallasSeleccionadas, inspeccion: respuestas, foto: fotoArchivo, foto_control: fotoControl,
+                ...datos, fallas: fallasSeleccionadas, inspeccion: respuestas, foto: fotoArchivo, ...fotosExtra,
                 propietario: estado.usuario?.id,
             });
             // Sin señal, guardar en el celular ES el resultado esperado: se avisa como éxito
@@ -309,6 +412,15 @@ document.getElementById('form-verificacion').addEventListener('submit', async (e
         btnGuardar.disabled = false;
         btnGuardar.textContent = 'Guardar verificación';
         if (guardadoExitoso) {
+            // Lo de hoy pasa a ser «la visita anterior» de la próxima, y la inspección queda al día en el mapa
+            const equipo = estado.equipos.find((e) => String(e.properties.id ?? e.id) === String(equipoSeleccionadoId));
+            if (equipo) {
+                const p = equipo.properties;
+                p.fecha_ultima_verificacion = datos.fecha_verificacion;
+                if (datos.tension_bateria_v !== '') p.anterior_bateria_v = datos.tension_bateria_v;
+                if (datos.senal_dbm !== '') p.anterior_senal_dbm = datos.senal_dbm;
+                if (datos.contador_operaciones !== '') p.anterior_contador = datos.contador_operaciones;
+            }
             marcarPanelGuardado('sheet-verificacion');
             setTimeout(() => cerrarPanel('sheet-verificacion'), 2000);
         }

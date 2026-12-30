@@ -8,12 +8,39 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
+from apps.operaciones.plan_inspeccion import dias_por_tipo, proxima_inspeccion
+
 from .models import Alimentador, Componente, ElementoEquipo, EquipoETC, Sitio
 
 
-class EquipoETCSerializer(GeoFeatureModelSerializer):
+class ProximaInspeccionMixin(serializers.Serializer):
+    """Fecha en que vence la inspección según el plan (None: nunca se verificó)."""
+    proxima_inspeccion = serializers.SerializerMethodField()
+    # Con los días el celular calcula los vencidos sin señal y después de guardar una verificación
+    dias_inspeccion = serializers.SerializerMethodField()
+
+    def _dias(self):
+        # El contexto lo comparten todos los equipos del listado: el plan se lee una vez
+        if '_dias_plan' not in self.context:
+            self.context['_dias_plan'] = dias_por_tipo()
+        return self.context['_dias_plan'][self.TIPO_PLAN]
+
+    def get_dias_inspeccion(self, obj):
+        return self._dias()
+
+    def get_proxima_inspeccion(self, obj):
+        fecha = proxima_inspeccion(getattr(obj, self.CAMPO_ULTIMA), self._dias())
+        return fecha.isoformat() if fecha else None
+
+
+class EquipoETCSerializer(ProximaInspeccionMixin, GeoFeatureModelSerializer):
     """Serializer GeoJSON para ETCs."""
+    TIPO_PLAN, CAMPO_ULTIMA = 'ETC', 'fecha_ultima_verificacion'
     tipo = serializers.SerializerMethodField()
+    # Lo medido en la última visita (lo anota la vista): el técnico compara con lo de hoy
+    anterior_bateria_v = serializers.DecimalField(max_digits=4, decimal_places=1, read_only=True, default=None)
+    anterior_senal_dbm = serializers.IntegerField(read_only=True, default=None)
+    anterior_contador = serializers.IntegerField(read_only=True, default=None)
     alimentador_codigo = serializers.CharField(source='alimentador.codigo', read_only=True)
     subestacion_codigo = serializers.CharField(
         source='alimentador.subestacion.codigo', read_only=True
@@ -29,7 +56,8 @@ class EquipoETCSerializer(GeoFeatureModelSerializer):
             'id', 'nro_equipo', 'tipo',
             'alimentador_codigo', 'subestacion_codigo', 'subestacion_nombre',
             'estado_seccionador', 'cuchillas_laterales',
-            'tiene_problema_actual', 'fecha_ultima_verificacion',
+            'tiene_problema_actual', 'fecha_ultima_verificacion', 'proxima_inspeccion', 'dias_inspeccion',
+            'anterior_bateria_v', 'anterior_senal_dbm', 'anterior_contador',
         )
 
     def get_tipo(self, obj):
@@ -51,9 +79,12 @@ class ElementoEquipoSerializer(serializers.ModelSerializer):
         return sum(bool(f) for f in (obj.foto_equipo, obj.foto_placa, obj.foto_control))
 
 
-class SitioSerializer(GeoFeatureModelSerializer):
+class SitioSerializer(ProximaInspeccionMixin, GeoFeatureModelSerializer):
     """Serializer GeoJSON para Sitios (reguladores)."""
+    TIPO_PLAN, CAMPO_ULTIMA = 'REGULADOR', 'ultima_verificacion'
     tipo = serializers.SerializerMethodField()
+    # Anotada por la vista (los sitios no la guardan como campo)
+    fecha_ultima_verificacion = serializers.DateTimeField(source='ultima_verificacion', read_only=True, default=None)
     alimentador_codigo = serializers.CharField(source='alimentador.codigo', read_only=True)
     subestacion_codigo = serializers.CharField(
         source='alimentador.subestacion.codigo', read_only=True
@@ -71,7 +102,7 @@ class SitioSerializer(GeoFeatureModelSerializer):
             'id', 'id_sitio', 'cod_sitio', 'tipo',
             'alimentador_codigo', 'subestacion_codigo', 'subestacion_nombre',
             'configuracion_banco', 'capacidad_a', 'estado_general',
-            'componente_id', 'elementos',
+            'componente_id', 'elementos', 'fecha_ultima_verificacion', 'proxima_inspeccion', 'dias_inspeccion',
         )
 
     def get_tipo(self, obj):

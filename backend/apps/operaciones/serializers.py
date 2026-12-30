@@ -241,6 +241,7 @@ class VerificacionETCSerializer(InspeccionMixin, ResponsableDesdeUsuarioMixin, D
         self._resolver_gps(attrs)
         self._validar_telemando(attrs)
         self._validar_inspeccion(attrs)
+        self._fallas_automaticas(attrs)
         fallas = attrs.get('fallas') or []
         if fallas or attrs.get('resultado_telemando') == 'FALLA':
             attrs['tiene_inconveniente'] = True   # con fallas o telemando fallido hay inconveniente
@@ -250,6 +251,26 @@ class VerificacionETCSerializer(InspeccionMixin, ResponsableDesdeUsuarioMixin, D
                                  + ', '.join(f'F{f.numero:02d}' for f in criticas))
         self._normalizar_reclamo(attrs)
         return self._resolver_responsable(attrs)
+
+    # Lo medido que ya es una falla del catálogo: se agrega aunque el técnico no la marque,
+    # así el mapa, los reclamos y las estadísticas por falla la cuentan
+    FALLA_DISCORDANCIA, FALLA_TELEMANDO, FALLA_BATERIA = 18, 19, 22
+
+    def _fallas_automaticas(self, attrs):
+        numeros = []
+        campo, scada = attrs.get('posicion_campo'), attrs.get('posicion_scada')
+        if campo and scada and campo != scada:
+            numeros.append(self.FALLA_DISCORDANCIA)
+        if attrs.get('resultado_telemando') == 'FALLA':
+            numeros.append(self.FALLA_TELEMANDO)
+        if attrs.get('test_bateria') == 'FALLA':
+            numeros.append(self.FALLA_BATERIA)
+        if not numeros:
+            return
+        fallas = list(attrs.get('fallas') or [])
+        ya = {f.pk for f in fallas}
+        fallas += [f for f in TipoFallaETC.objects.filter(numero__in=numeros, activo=True) if f.pk not in ya]
+        attrs['fallas'] = fallas
 
     @staticmethod
     def _validar_telemando(attrs):
@@ -468,6 +489,10 @@ class VerificacionSerializer(InspeccionMixin, ResponsableDesdeUsuarioMixin, Dato
         self._validar_elementos(attrs)
         self._validar_lecturas(attrs)
         self._validar_inspeccion(attrs)
+        inferior, superior = attrs.get('limite_inferior_v'), attrs.get('limite_superior_v')
+        if inferior is not None and superior is not None and inferior >= superior:
+            raise serializers.ValidationError({
+                'limite_inferior_v': 'El límite inferior tiene que ser menor que el superior.'})
         if attrs.get('estado_sitio') in self.ESTADOS_CON_RECLAMO:
             self._exigir_reclamo(attrs, self.ESTADOS_CON_RECLAMO[attrs['estado_sitio']])
         self._normalizar_reclamo(attrs)

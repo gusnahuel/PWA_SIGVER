@@ -43,6 +43,33 @@ class TipoFallaETC(models.Model):
 
 
 # =====================================================
+# PLAN DE INSPECCIÓN (frecuencia)
+# =====================================================
+
+class PlanInspeccion(models.Model):
+    """Cada cuántos días se inspecciona cada tipo de equipo. Se ajusta desde el admin al manual."""
+    TIPO_EQUIPO = [('REGULADOR', 'Regulador'), ('ETC', 'ETC')]
+    tipo_equipo = models.CharField('equipo', max_length=10, choices=TIPO_EQUIPO, unique=True)
+    dias_entre_inspecciones = models.PositiveSmallIntegerField(
+        'días entre inspecciones', validators=[MinValueValidator(1), MaxValueValidator(3650)])
+
+    class Meta:
+        verbose_name = 'Plan de inspección'
+        verbose_name_plural = 'Planes de inspección'
+        ordering = ['tipo_equipo']
+
+    def __str__(self):
+        return f'{self.get_tipo_equipo_display()}: cada {self.dias_entre_inspecciones} días'
+
+    @classmethod
+    def dias(cls, tipo):
+        plan = cls.objects.filter(tipo_equipo=tipo).values_list('dias_entre_inspecciones', flat=True).first()
+        return plan or cls.DIAS_POR_DEFECTO[tipo]
+
+    DIAS_POR_DEFECTO = {'REGULADOR': 180, 'ETC': 90}
+
+
+# =====================================================
 # LISTA DE CHEQUEO (inspección visual)
 # =====================================================
 
@@ -197,6 +224,52 @@ class Verificacion(models.Model):
         'prueba funcional', max_length=15, choices=PRUEBA_FUNCIONAL, blank=True,
         help_text='Subir y bajar un paso en manual y volver a automático')
     nro_orden_trabajo = models.CharField('N.º de orden de trabajo', max_length=50, blank=True)
+    # Maniobra y seguridad
+    nro_consignacion = models.CharField('N.º de consignación', max_length=50, blank=True)
+    autorizado_por_cod = models.CharField('autorizado por (COD)', max_length=100, blank=True,
+                                          help_text='Operador del centro de operaciones que autorizó el trabajo')
+    analisis_seguridad = models.BooleanField('análisis de trabajo seguro hecho', null=True, blank=True)
+    # Más ajustes del control
+    compensacion_r_v = models.DecimalField(
+        'compensación R (V)', max_digits=3, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('-24')), MaxValueValidator(Decimal('24'))],
+        help_text='Compensación de caída de línea, parte resistiva')
+    compensacion_x_v = models.DecimalField(
+        'compensación X (V)', max_digits=3, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('-24')), MaxValueValidator(Decimal('24'))],
+        help_text='Compensación de caída de línea, parte reactiva')
+    LIMITADOR = [('HABILITADO', 'Habilitado'), ('DESHABILITADO', 'Deshabilitado')]
+    limitador_tension = models.CharField('limitador de tensión', max_length=15, choices=LIMITADOR, blank=True)
+    limite_superior_v = models.DecimalField(
+        'límite superior (V)', max_digits=4, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('90')), MaxValueValidator(Decimal('140'))])
+    limite_inferior_v = models.DecimalField(
+        'límite inferior (V)', max_digits=4, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('90')), MaxValueValidator(Decimal('140'))])
+    FLUJO_INVERSO = [
+        ('BLOQUEO_DIRECTO', 'Bloqueo directo'),
+        ('BLOQUEO_INVERSO', 'Bloqueo inverso'),
+        ('BIDIRECCIONAL', 'Bidireccional'),
+        ('NEUTRO_INACTIVO', 'Neutro inactivo'),
+        ('COGENERACION', 'Cogeneración'),
+        ('OTRO', 'Otro'),
+    ]
+    flujo_inverso = models.CharField('modo ante flujo inverso', max_length=20, choices=FLUJO_INVERSO, blank=True)
+    factor_potencia = models.DecimalField(
+        'factor de potencia', max_digits=3, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('-1')), MaxValueValidator(Decimal('1'))])
+    demanda_maxima_a = models.DecimalField(
+        'demanda máxima (A)', max_digits=6, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0')), MaxValueValidator(Decimal('5000'))])
+
+    # Condiciones de la termografía (un ΔT con poca carga subestima el problema)
+    termografia_carga_pct = models.PositiveSmallIntegerField(
+        'carga durante la termografía (%)', null=True, blank=True, validators=[MaxValueValidator(200)],
+        help_text='Respecto de la corriente nominal')
+    CIELO = [('SOLEADO', 'Soleado'), ('NUBLADO', 'Nublado'), ('NOCHE', 'De noche')]
+    termografia_cielo = models.CharField('cielo', max_length=10, choices=CIELO, blank=True)
+    VIENTO = [('CALMO', 'Calmo'), ('MODERADO', 'Moderado'), ('FUERTE', 'Fuerte')]
+    termografia_viento = models.CharField('viento', max_length=10, choices=VIENTO, blank=True)
 
     # Fotos
     foto_frontal = models.ImageField(upload_to='verificaciones/frontal/%Y/%m/', null=True, blank=True)
@@ -346,6 +419,50 @@ class VerificacionETC(models.Model):
     foto_control = models.ImageField('foto del panel del control', upload_to='verificaciones_etc/control/%Y/%m/',
                                      null=True, blank=True)
     nro_orden_trabajo = models.CharField('N.º de orden de trabajo', max_length=50, blank=True)
+    # Maniobra y seguridad
+    nro_consignacion = models.CharField('N.º de consignación', max_length=50, blank=True)
+    autorizado_por_cod = models.CharField('autorizado por (COD)', max_length=100, blank=True,
+                                          help_text='Operador del centro de operaciones que autorizó el trabajo')
+    analisis_seguridad = models.BooleanField('análisis de trabajo seguro hecho', null=True, blank=True)
+
+    # Posición y protecciones
+    POSICION = [('CERRADO', 'Cerrado'), ('ABIERTO', 'Abierto')]
+    posicion_campo = models.CharField('posición en campo', max_length=10, choices=POSICION, blank=True)
+    posicion_scada = models.CharField('posición en el SCADA', max_length=10, choices=POSICION, blank=True,
+                                      help_text='La que ve el COD. Si no coincide con la de campo: falla F18')
+    HABILITACION = [('HABILITADA', 'Habilitada'), ('BLOQUEADA', 'Bloqueada'), ('NO_APLICA', 'No aplica')]
+    proteccion = models.CharField('protección', max_length=10, choices=HABILITACION, blank=True)
+    falla_tierra = models.CharField('protección de falla a tierra', max_length=10, choices=HABILITACION, blank=True)
+    AJUSTES = [
+        ('CONFORMES', 'Coinciden con el estudio de coordinación'),
+        ('DISTINTOS', 'Distintos del estudio'),
+        ('NO_VERIFICADOS', 'No se compararon'),
+    ]
+    ajustes_proteccion = models.CharField('ajustes de protección', max_length=15, choices=AJUSTES, blank=True)
+
+    # Batería: además de la tensión, su edad y el test del control
+    bateria_fecha_instalacion = models.DateField('batería instalada en', null=True, blank=True)
+    TEST = [('OK', 'Pasó'), ('FALLA', 'Falló'), ('NO_REALIZADO', 'No se hizo')]
+    test_bateria = models.CharField('test de batería', max_length=15, choices=TEST, blank=True)
+
+    # Registro de eventos del control
+    registro_eventos_descargado = models.BooleanField('se descargó el registro de eventos', null=True, blank=True)
+    ultimo_evento = models.CharField('último evento registrado', max_length=200, blank=True)
+
+    # Termografía de las conexiones (el punto más caliente)
+    termografia_punto = models.CharField('punto más caliente', max_length=100, blank=True)
+    termografia_delta_c = models.DecimalField(
+        'ΔT del punto más caliente (°C)', max_digits=4, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0')), MaxValueValidator(Decimal('200'))])
+
+    foto_placa = models.ImageField('foto de la placa', upload_to='verificaciones_etc/placa/%Y/%m/',
+                                   null=True, blank=True)
+    foto_gabinete = models.ImageField('foto del gabinete abierto', upload_to='verificaciones_etc/gabinete/%Y/%m/',
+                                      null=True, blank=True)
+
+    @property
+    def nivel_termografia(self):
+        return nivel_termografico(self.termografia_delta_c)
 
     client_uuid = models.UUIDField(unique=True)
     synced_at = models.DateTimeField(auto_now_add=True)

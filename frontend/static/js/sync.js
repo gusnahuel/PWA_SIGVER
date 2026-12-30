@@ -2,14 +2,14 @@
  * SIGVER - Trabajo sin conexión: cola de verificaciones, altas de equipos y evidencias de reclamos (IndexedDB), contadores
  * de pendientes, estado de la conexión y sincronización automática.
  */
-import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=144';
-import { fetchConTimeout, describirErrorServidor } from './api.js?v=144';
-import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=144';
-import { estado } from './estado.js?v=144';
-import { agregarElementos, agregarEnsayosPat } from './util.js?v=144';
-import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=144';   // import circular: solo al enviar
-import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=144';   // import circular: solo al enviar
-import { haySesion } from './sesion.js?v=144';   // import circular: solo se usa al sincronizar
+import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=145';
+import { fetchConTimeout, describirErrorServidor } from './api.js?v=145';
+import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=145';
+import { estado } from './estado.js?v=145';
+import { agregarElementos, agregarEnsayosPat } from './util.js?v=145';
+import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=145';   // import circular: solo al enviar
+import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=145';   // import circular: solo al enviar
+import { haySesion } from './sesion.js?v=145';   // import circular: solo se usa al sincronizar
 
 let isSyncing = false;
 let cantidadPendientes = 0;
@@ -113,13 +113,18 @@ function armarFormData(payload) {
     // Estado operativo (las verificaciones guardadas con versiones anteriores no lo traen)
     ['modo_operacion', 'recierre', 'prueba_telemando', 'resultado_telemando', 'operador_cod',
         'tension_bateria_v', 'tension_auxiliar_v', 'tecnologia_com', 'operadora', 'senal_dbm', 'version_firmware',
-        'contador_operaciones', 'desgaste_contactos_pct', 'nro_orden_trabajo'].forEach((campo) => {
+        'contador_operaciones', 'desgaste_contactos_pct', 'nro_orden_trabajo', 'nro_consignacion',
+        'autorizado_por_cod', 'analisis_seguridad', 'posicion_campo', 'posicion_scada', 'proteccion', 'falla_tierra',
+        'ajustes_proteccion', 'bateria_fecha_instalacion', 'test_bateria', 'registro_eventos_descargado',
+        'ultimo_evento', 'termografia_punto', 'termografia_delta_c'].forEach((campo) => {
         if (payload[campo] !== undefined && payload[campo] !== null) formData.append(campo, payload[campo]);
     });
     if (payload.inspeccion?.length) formData.append('inspeccion', JSON.stringify(payload.inspeccion));
     if (payload.fallas) payload.fallas.forEach((id) => formData.append('fallas', id));
     if (payload.foto) formData.append('foto', payload.foto);
-    if (payload.foto_control) formData.append('foto_control', payload.foto_control);
+    ['foto_control', 'foto_placa', 'foto_gabinete'].forEach((campo) => {
+        if (payload[campo]) formData.append(campo, payload[campo]);
+    });
     ['gps_latitud', 'gps_longitud', 'gps_precision_m'].forEach((campo) => {
         if (payload[campo] !== undefined && payload[campo] !== null) formData.append(campo, payload[campo]);
     });

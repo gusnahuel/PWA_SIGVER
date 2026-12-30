@@ -6,8 +6,8 @@
  * cada visita. La lista de unidades la avisa elementos.js con el evento
  * 'sigver:unidades' (incluye las agregadas en esta misma verificación).
  */
-import { escapeHtml } from './util.js?v=144';
-import { leerNumero, limpiarErrores, marcarError } from './ui.js?v=144';
+import { escapeHtml } from './util.js?v=145';
+import { leerNumero, limpiarErrores, marcarError } from './ui.js?v=145';
 
 const TAP_MAXIMO = 16;
 const CONTADOR = { etiqueta: 'El contador', min: 0, max: 99999999, entero: true };
@@ -17,7 +17,21 @@ const AJUSTES = {
     'reg-temporizacion': { etiqueta: 'La temporización', min: 1, max: 600, unidad: 's', entero: true },
     'reg-tension-salida': { etiqueta: 'La tensión de salida', min: 90, max: 140, unidad: 'V', decimales: 1 },
     'reg-corriente': { etiqueta: 'La corriente de carga', min: 0, max: 5000, unidad: 'A', decimales: 1 },
+    'reg-comp-r': { etiqueta: 'La compensación R', min: -24, max: 24, unidad: 'V', decimales: 1 },
+    'reg-comp-x': { etiqueta: 'La compensación X', min: -24, max: 24, unidad: 'V', decimales: 1 },
+    'reg-lim-inf': { etiqueta: 'El límite inferior', min: 90, max: 140, unidad: 'V', decimales: 1 },
+    'reg-lim-sup': { etiqueta: 'El límite superior', min: 90, max: 140, unidad: 'V', decimales: 1 },
+    'reg-fp': { etiqueta: 'El factor de potencia', min: -1, max: 1, decimales: 2 },
+    'reg-demanda': { etiqueta: 'La demanda máxima', min: 0, max: 5000, unidad: 'A', decimales: 1 },
 };
+
+// Los límites solo se piden con el limitador habilitado
+document.getElementById('reg-limitador')?.addEventListener('change', mostrarLimites);
+export function mostrarLimites() {
+    const habilitado = document.getElementById('reg-limitador').value === 'HABILITADO';
+    document.getElementById('reg-limites').hidden = !habilitado;
+    if (!habilitado) ['reg-lim-inf', 'reg-lim-sup'].forEach((id) => { document.getElementById(id).value = ''; });
+}
 
 let unidades = [];      // [{ id, nombre, ultimo_contador }]
 let valores = {};       // por id de unidad: lo que escribió el técnico (sobrevive a repintar la lista)
@@ -213,21 +227,38 @@ export function obtenerLecturas() {
 }
 
 /** Ajustes del control, o null si alguno está fuera de rango (ya marcado). */
+// Un error dentro de «Más ajustes» (plegado) no se vería: se abre y se enfoca el campo
+function abrirSiPlegado(campo) {
+    const plegada = campo.closest('details');
+    if (plegada && !plegada.open) { plegada.open = true; campo.focus(); }
+    return null;
+}
+
 // Ajustes, lo que muestra el control y la prueba funcional (null si un número no entra: ya quedó marcado)
 export function obtenerAjustesControl() {
     const datos = {
         ajustes_control: document.getElementById('reg-ajustes').value,
         prueba_funcional: document.getElementById('reg-prueba-funcional').value,
+        limitador_tension: document.getElementById('reg-limitador').value,
+        flujo_inverso: document.getElementById('reg-flujo-inverso').value,
     };
     const nombres = { 'reg-tension-ref': 'tension_referencia_v', 'reg-ancho-banda': 'ancho_banda_v',
         'reg-temporizacion': 'temporizacion_s', 'reg-tension-salida': 'tension_salida_v',
-        'reg-corriente': 'corriente_carga_a' };
+        'reg-corriente': 'corriente_carga_a', 'reg-comp-r': 'compensacion_r_v', 'reg-comp-x': 'compensacion_x_v',
+        'reg-lim-inf': 'limite_inferior_v', 'reg-lim-sup': 'limite_superior_v', 'reg-fp': 'factor_potencia',
+        'reg-demanda': 'demanda_maxima_a' };
     for (const [id, limites] of Object.entries(AJUSTES)) {
         const campo = document.getElementById(id);
         limpiarErrores(campo.closest('.campo'));
         const numero = leerNumero(campo, limites);
-        if (numero === undefined) return null;
+        if (numero === undefined) return abrirSiPlegado(campo);
         datos[nombres[id]] = numero === null ? '' : numero;
+    }
+    if (datos.limite_inferior_v !== '' && datos.limite_superior_v !== ''
+        && datos.limite_inferior_v >= datos.limite_superior_v) {
+        const campo = document.getElementById('reg-lim-inf');
+        marcarError(campo.closest('.form-row'), 'El límite inferior tiene que ser menor que el superior.', [campo]);
+        return abrirSiPlegado(campo);
     }
     return datos;
 }

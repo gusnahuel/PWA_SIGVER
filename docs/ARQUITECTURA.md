@@ -307,3 +307,43 @@ y tap de ±16 pasos.
 - Un número vacío llega como texto vacío en el multipart y se guarda «sin dato».
   Antes la verificación se rechazaba entera: le pasaba a la del regulador sin
   temporización.
+
+### ADR-023: Plan de inspección, fallas deducidas y datos de maniobra
+**Decisión:**
+- **Plan de inspección** (`PlanInspeccion`): cada cuántos días se inspecciona cada
+  tipo de equipo. Se edita en el admin; la migración 0022 carga 180 días para el
+  regulador y 90 para el ETC, a confirmar con el manual de la ANDE.
+  - El mapa recibe la fecha de la última verificación (ahora también de los
+    reguladores), la próxima inspección y los días del plan; el filtro
+    «Inspección vencida» los usa sin señal y se actualiza al guardar.
+  - El admin de sitios y de ETC muestra la próxima inspección y filtra los vencidos.
+  - La lógica está en `operaciones/plan_inspeccion.py`, la misma para el mapa y el admin.
+- **Fallas deducidas en el ETC:** lo medido que ya es una falla del catálogo se
+  agrega solo, en el celular y en el servidor:
+  - posición en campo distinta de la del SCADA: F18;
+  - telemando fallido: F19;
+  - test de batería fallido: F22.
+- **Visita anterior en el ETC:** el mapa trae la última batería, señal y contador
+  medidos; el formulario los muestra debajo de cada campo.
+- **Maniobra y seguridad** en las dos verificaciones: orden de trabajo,
+  consignación, operador del COD que autorizó y si se hizo el análisis de trabajo seguro.
+- **Más datos:**
+  - regulador: compensación R y X, limitador con sus límites (inferior < superior),
+    modo ante flujo inverso, factor de potencia, demanda máxima y las condiciones
+    de la termografía (carga, cielo y viento);
+  - ETC: protección, falla a tierra, ajustes de protección contra el estudio de
+    coordinación, fecha de instalación y test de la batería, registro de eventos,
+    termografía del punto más caliente (con su nivel) y fotos de la placa y del gabinete.
+
+**Razones:**
+- Una falla deducida que dependa de que el técnico la marque a mano se pierde en
+  las estadísticas y en el reclamo automático.
+- El plazo fijo de 30 días del mapa no distinguía tipos de equipo ni servía para
+  los reguladores, que no informaban la fecha.
+- Los datos opcionales van en tarjetas plegables: el formulario corto sigue siendo
+  el de todos los días.
+- El atributo `hidden` oculta siempre (`[hidden] { display: none !important; }`):
+  una clase con `display: flex` le ganaba y mostraba lo que tenía que estar oculto.
+
+**A confirmar con el manual:** frecuencias de inspección, 4 años como edad para
+cambiar la batería, rangos de compensación (±24 V) y de factor de potencia.

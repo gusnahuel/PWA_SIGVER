@@ -263,20 +263,38 @@
                 <span class="val">{% if verificacion.tiene_inconveniente %}Presenta falla{% else %}Operativo, sin novedad{% endif %}</span></div>
             <div class="dato"><span class="etq">Reclamo</span>
                 <span class="val">{% if verificacion.requiere_reclamo %}Sí · prioridad {{ verificacion.get_prioridad_display|lower }}{% else %}No{% endif %}</span></div>
+            <div class="dato"><span class="etq">Posición campo · SCADA</span>
+                <span class="val">{{ verificacion.get_posicion_campo_display|default:"—" }} · {{ verificacion.get_posicion_scada_display|default:"—" }}{% if verificacion.posicion_campo and verificacion.posicion_scada and verificacion.posicion_campo != verificacion.posicion_scada %} <span class="insignia peligro">Discordancia</span>{% endif %}</span></div>
+            <div class="dato"><span class="etq">Protección · falla a tierra</span>
+                <span class="val">{{ verificacion.get_proteccion_display|default:"—" }} · {{ verificacion.get_falla_tierra_display|default:"—" }}</span></div>
             <div class="dato"><span class="etq">Modo de operación</span><span class="val">{{ verificacion.get_modo_operacion_display|default:"—" }}</span></div>
             <div class="dato"><span class="etq">Recierre</span><span class="val">{{ verificacion.get_recierre_display|default:"—" }}</span></div>
             <div class="dato"><span class="etq">Prueba de telemando</span>
                 <span class="val">{{ verificacion.get_prueba_telemando_display|default:"—" }}{% if verificacion.resultado_telemando %} · {{ verificacion.get_resultado_telemando_display|lower }}{% endif %}</span></div>
             <div class="dato"><span class="etq">Batería</span>
-                <span class="val">{% if verificacion.tension_bateria_v is not None %}{{ verificacion.tension_bateria_v }} V{% else %}—{% endif %}</span></div>
+                <span class="val">{% if verificacion.tension_bateria_v is not None %}{{ verificacion.tension_bateria_v }} V{% else %}—{% endif %}{% if verificacion.bateria_fecha_instalacion %} · instalada {{ verificacion.bateria_fecha_instalacion|date:"m/Y" }}{% endif %}{% if verificacion.test_bateria %} · test: {% if verificacion.test_bateria == 'FALLA' %}<span class="insignia peligro">falló</span>{% else %}{{ verificacion.get_test_bateria_display|lower }}{% endif %}{% endif %}</span></div>
             <div class="dato"><span class="etq">Tensión auxiliar</span><span class="val">{% if verificacion.tension_auxiliar_v is not None %}{{ verificacion.tension_auxiliar_v }} V{% else %}—{% endif %}</span></div>
             <div class="dato"><span class="etq">Comunicación</span>
                 <span class="val">{{ verificacion.get_tecnologia_com_display|default:"—" }}{% if verificacion.operadora %} · {{ verificacion.operadora }}{% endif %}{% if verificacion.senal_dbm is not None %} · {{ verificacion.senal_dbm }} dBm{% endif %}</span></div>
             <div class="dato"><span class="etq">Firmware</span><span class="val">{{ verificacion.version_firmware|default:"—" }}</span></div>
             <div class="dato"><span class="etq">Contador · desgaste</span>
                 <span class="val">{{ verificacion.contador_operaciones|default_if_none:"—" }} · {% if verificacion.desgaste_contactos_pct is not None %}{{ verificacion.desgaste_contactos_pct }} %{% else %}—{% endif %}</span></div>
-            {% if verificacion.nro_orden_trabajo %}
-            <div class="dato"><span class="etq">Orden de trabajo</span><span class="val">{{ verificacion.nro_orden_trabajo }}</span></div>
+            <div class="dato"><span class="etq">Ajustes de protección</span><span class="val">{% if verificacion.ajustes_proteccion == 'DISTINTOS' %}<span class="insignia aviso">Distintos del estudio</span>{% else %}{{ verificacion.get_ajustes_proteccion_display|default:"—" }}{% endif %}</span></div>
+            <div class="dato"><span class="etq">Registro de eventos</span>
+                <span class="val">{% if verificacion.registro_eventos_descargado %}Descargado{% elif verificacion.registro_eventos_descargado is False %}No descargado{% else %}—{% endif %}{% if verificacion.ultimo_evento %} · último: {{ verificacion.ultimo_evento }}{% endif %}</span></div>
+            {% if verificacion.termografia_delta_c is not None %}
+            <div class="dato"><span class="etq">Termografía (punto más caliente)</span>
+                <span class="val">{{ verificacion.termografia_punto|default:"Sin identificar" }} · ΔT {{ verificacion.termografia_delta_c }} °C · {{ verificacion.nivel_termografia }}</span></div>
+            {% endif %}
+            {% if verificacion.nro_orden_trabajo or verificacion.nro_consignacion %}
+            <div class="dato"><span class="etq">Orden de trabajo · consignación</span>
+                <span class="val">{{ verificacion.nro_orden_trabajo|default:"—" }} · {{ verificacion.nro_consignacion|default:"—" }}</span></div>
+            {% endif %}
+            {% if verificacion.autorizado_por_cod %}
+            <div class="dato"><span class="etq">Autorizó (COD)</span><span class="val">{{ verificacion.autorizado_por_cod }}</span></div>
+            {% endif %}
+            {% if verificacion.analisis_seguridad is not None %}
+            <div class="dato"><span class="etq">Análisis de trabajo seguro</span><span class="val">{{ verificacion.analisis_seguridad|yesno:"Hecho,No se hizo" }}</span></div>
             {% endif %}
             {% if verificacion.operador_cod %}
             <div class="dato completo"><span class="etq">Confirmó desde el COD</span><span class="val">{{ verificacion.operador_cod }}</span></div>
@@ -311,9 +329,23 @@
                 <span class="val">{% if verificacion.tension_referencia_v is not None %}{{ verificacion.tension_referencia_v }} V{% else %}—{% endif %} · {% if verificacion.ancho_banda_v is not None %}{{ verificacion.ancho_banda_v }} V{% else %}—{% endif %} · {% if verificacion.temporizacion_s is not None %}{{ verificacion.temporizacion_s }} s{% else %}—{% endif %}</span></div>
             <div class="dato"><span class="etq">Salida · carga</span>
                 <span class="val">{% if verificacion.tension_salida_v is not None %}{{ verificacion.tension_salida_v }} V{% else %}—{% endif %} · {% if verificacion.corriente_carga_a is not None %}{{ verificacion.corriente_carga_a }} A{% else %}—{% endif %}</span></div>
+            <div class="dato"><span class="etq">Compensación R · X</span>
+                <span class="val">{% if verificacion.compensacion_r_v is not None %}{{ verificacion.compensacion_r_v }} V{% else %}—{% endif %} · {% if verificacion.compensacion_x_v is not None %}{{ verificacion.compensacion_x_v }} V{% else %}—{% endif %}</span></div>
+            <div class="dato"><span class="etq">Limitador de tensión</span>
+                <span class="val">{{ verificacion.get_limitador_tension_display|default:"—" }}{% if verificacion.limitador_tension == 'HABILITADO' %} · {% if verificacion.limite_inferior_v is not None %}{{ verificacion.limite_inferior_v }} V{% else %}—{% endif %} a {% if verificacion.limite_superior_v is not None %}{{ verificacion.limite_superior_v }} V{% else %}—{% endif %}{% endif %}</span></div>
+            <div class="dato"><span class="etq">Flujo inverso</span><span class="val">{{ verificacion.get_flujo_inverso_display|default:"—" }}</span></div>
+            <div class="dato"><span class="etq">Factor de potencia · demanda máx.</span>
+                <span class="val">{{ verificacion.factor_potencia|default_if_none:"—" }} · {% if verificacion.demanda_maxima_a is not None %}{{ verificacion.demanda_maxima_a }} A{% else %}—{% endif %}</span></div>
             <div class="dato"><span class="etq">Prueba funcional</span><span class="val">{% if verificacion.prueba_funcional == 'FALLA' %}<span class="insignia peligro">No respondió</span>{% else %}{{ verificacion.get_prueba_funcional_display|default:"—" }}{% endif %}</span></div>
-            {% if verificacion.nro_orden_trabajo %}
-            <div class="dato"><span class="etq">Orden de trabajo</span><span class="val">{{ verificacion.nro_orden_trabajo }}</span></div>
+            {% if verificacion.nro_orden_trabajo or verificacion.nro_consignacion %}
+            <div class="dato"><span class="etq">Orden de trabajo · consignación</span>
+                <span class="val">{{ verificacion.nro_orden_trabajo|default:"—" }} · {{ verificacion.nro_consignacion|default:"—" }}</span></div>
+            {% endif %}
+            {% if verificacion.autorizado_por_cod %}
+            <div class="dato"><span class="etq">Autorizó (COD)</span><span class="val">{{ verificacion.autorizado_por_cod }}</span></div>
+            {% endif %}
+            {% if verificacion.analisis_seguridad is not None %}
+            <div class="dato"><span class="etq">Análisis de trabajo seguro</span><span class="val">{{ verificacion.analisis_seguridad|yesno:"Hecho,No se hizo" }}</span></div>
             {% endif %}
             <div class="dato"><span class="etq">Reclamo</span>
                 <span class="val">{% if verificacion.requiere_reclamo %}Sí · prioridad {{ verificacion.get_prioridad_display|lower }}{% else %}No{% endif %}</span></div>
@@ -403,6 +435,9 @@
 
     {% if mediciones %}
     <h3>Termografía</h3>
+    {% if verificacion.termografia_carga_pct is not None or verificacion.termografia_cielo or verificacion.termografia_viento %}
+    <p class="nota">Condiciones: carga {% if verificacion.termografia_carga_pct is not None %}{{ verificacion.termografia_carga_pct }} % de la nominal{% else %}sin dato{% endif %} · cielo {{ verificacion.get_termografia_cielo_display|default:"sin dato"|lower }} · viento {{ verificacion.get_termografia_viento_display|default:"sin dato"|lower }}.{% if verificacion.termografia_carga_pct is not None and verificacion.termografia_carga_pct < 50 %} Con menos de la mitad de la carga, el ΔT con plena carga sería bastante mayor.{% endif %}</p>
+    {% endif %}
     <table>
         <thead><tr>
             <th>Punto</th><th>Elemento</th><th class="num">Corriente</th>

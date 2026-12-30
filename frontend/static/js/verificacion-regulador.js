@@ -4,24 +4,26 @@
  * mediciones: casi siempre es solo revisar lo cargado; las mediciones cambian en
  * cada visita y son las que deciden el reclamo, por eso van justo antes. Sin señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=144';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=144';
-import { estado } from './estado.js?v=144';
-import { fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=144';
+import { guardarVerificacionOffline } from './db.js?v=145';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=145';
+import { estado } from './estado.js?v=145';
+import { fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=145';
 import {
     agregarElementos, agregarEnsayosPat, comprimirImagen, escapeHtml, generarIdLocal, generarUUID, nivelTermografico,
-} from './util.js?v=144';
+} from './util.js?v=145';
 import {
     abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio,
     marcarPanelGuardado, pedirCierrePanel, protegerPanel, registrarAcciones, repintarSegmentados, showToast,
-} from './ui.js?v=144';
-import { actualizarContadorPendientes } from './sync.js?v=144';
-import { obtenerEnsayosPat, obtenerTermografias, reiniciarMediciones } from './mediciones.js?v=144';
-import { cargarElementos, elementosComoGuardados, estadoElementos, obtenerElementosParaEnviar } from './elementos.js?v=144';
+} from './ui.js?v=145';
+import { actualizarContadorPendientes } from './sync.js?v=145';
 import {
-    estadoLecturas, hayLecturas, obtenerAjustesControl, obtenerLecturas, reiniciarLecturas,
-} from './lecturas.js?v=144';
-import { crearInspeccion } from './inspeccion.js?v=144';
+    obtenerCondicionesTermografia, obtenerEnsayosPat, obtenerTermografias, reiniciarMediciones,
+} from './mediciones.js?v=145';
+import { cargarElementos, elementosComoGuardados, estadoElementos, obtenerElementosParaEnviar } from './elementos.js?v=145';
+import {
+    estadoLecturas, hayLecturas, mostrarLimites, obtenerAjustesControl, obtenerLecturas, reiniciarLecturas,
+} from './lecturas.js?v=145';
+import { crearInspeccion } from './inspeccion.js?v=145';
 
 const inspeccion = crearInspeccion({ contenedorId: 'reg-inspeccion', cuentaId: 'reg-insp-cuenta', tipo: 'REGULADOR' });
 
@@ -43,7 +45,9 @@ export function abrirFormularioRegulador(componenteId, codSitio) {
     limpiarFotosRegulador();
     reiniciarMediciones();
     reiniciarLecturas();
+    mostrarLimites();
     inspeccion.reiniciar();
+    form.querySelectorAll('details').forEach((d) => { d.open = false; });
     cargarElementos(sitio);
     document.getElementById('reg-status').textContent = '';
     document.getElementById('reg-req-reclamo').checked = false;
@@ -268,6 +272,12 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
         document.querySelector('#form-regulador .paso.activo [aria-invalid="true"]')?.focus();
         return;
     }
+    const condicionesTermografia = obtenerCondicionesTermografia();
+    if (!condicionesTermografia) {
+        irAPaso(3);
+        document.getElementById('reg-term-carga').focus();
+        return;
+    }
     const requiereReclamo = document.getElementById('reg-req-reclamo').checked;
 
     // Fotos comprimidas
@@ -296,6 +306,9 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
         es_hibrido: valor('reg-hibrido') === 'true',
         configuracion_observada: valor('reg-config-obs'),
         nro_orden_trabajo: valor('reg-orden-trabajo').trim(),
+        nro_consignacion: valor('reg-consignacion').trim(),
+        autorizado_por_cod: valor('reg-autorizado').trim(),
+        analisis_seguridad: valor('reg-ats'),
         estado_sitio: valor('reg-estado-sitio'),
         estado_componente: valor('reg-estado-componente'),
         observaciones_componente: valor('reg-obs-componente').trim(),
@@ -306,6 +319,7 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
         requiere_reclamo: requiereReclamo,
         prioridad: requiereReclamo ? valor('reg-prioridad') : '',
         ...ajustesControl,
+        ...condicionesTermografia,
         ...datosGps(posicionActual()),
     };
     const termografias = obtenerTermografias();
@@ -377,6 +391,8 @@ document.getElementById('form-regulador').addEventListener('submit', async (e) =
                 const unidad = sitio?.properties.elementos?.find((e) => e.id === l.elemento);
                 if (unidad && l.contador_operaciones !== null) unidad.ultimo_contador = l.contador_operaciones;
             });
+            // Inspección al día en el mapa (se recalcula con los días del plan)
+            if (sitio) sitio.properties.fecha_ultima_verificacion = new Date().toISOString();
             marcarPanelGuardado('sheet-regulador');
             reiniciarMediciones();
             setTimeout(() => cerrarPanel('sheet-regulador'), 2000);

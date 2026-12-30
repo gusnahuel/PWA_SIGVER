@@ -337,7 +337,9 @@ def generar_informe_pdf(request, tipo, id):
         f'{plural(cuenta["NO_CONFORME"], "no conforme", "no conformes")}, '
         f'{plural(cuenta["NO_APLICA"], "no aplica", "no aplican")}.')
     if tipo == 'etc':
-        fotos.append(('Panel del control', imagen_a_base64(verificacion.foto_control)))
+        fotos += [('Panel del control', imagen_a_base64(verificacion.foto_control)),
+                  ('Placa', imagen_a_base64(verificacion.foto_placa)),
+                  ('Gabinete abierto', imagen_a_base64(verificacion.foto_gabinete))]
 
     if verificacion.requiere_reclamo:
         veredicto['detalle'] = f'Requiere intervención · prioridad {verificacion.get_prioridad_display().lower() or "media"}'

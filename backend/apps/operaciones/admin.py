@@ -23,7 +23,7 @@ from .models import (
     TipoFallaETC, Verificacion, VerificacionETC,
     PuntoInspeccionTermografia, MedicionTermografia,
     EnsayoPAT, LecturaPAT, LecturaUnidad, Reclamo, HistorialReclamo,
-    ItemInspeccion, RespuestaInspeccion,
+    ItemInspeccion, PlanInspeccion, RespuestaInspeccion,
 )
 
 
@@ -87,6 +87,20 @@ class TipoFallaETCAdmin(admin.ModelAdmin):
     list_filter = ('gravedad', 'activo')
     search_fields = ('codigo', 'descripcion')
     ordering = ('numero',)
+
+
+@admin.register(PlanInspeccion)
+class PlanInspeccionAdmin(admin.ModelAdmin):
+    """Frecuencia de inspección: con ella el mapa y el admin marcan los equipos vencidos."""
+    list_display = ('tipo_equipo', 'dias_entre_inspecciones')
+    list_editable = ('dias_entre_inspecciones',)
+
+    def has_add_permission(self, request):
+        # Uno por tipo de equipo (los crea la migración)
+        return super().has_add_permission(request) and PlanInspeccion.objects.count() < len(PlanInspeccion.TIPO_EQUIPO)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(ItemInspeccion)
@@ -204,8 +218,13 @@ class VerificacionAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISM
                                          'observaciones_control_unico', 'observaciones')}),
         ('Regulador y control', {'fields': ('estado_componente', 'observaciones_componente',
                                             'estado_control', 'observaciones_control')}),
+        ('Maniobra y seguridad', {'fields': ('nro_consignacion', 'autorizado_por_cod', 'analisis_seguridad')}),
         ('Control', {'fields': ('ajustes_control', 'tension_referencia_v', 'ancho_banda_v', 'temporizacion_s',
-                                'tension_salida_v', 'corriente_carga_a', 'prueba_funcional')}),
+                                'compensacion_r_v', 'compensacion_x_v', 'limitador_tension', 'limite_superior_v',
+                                'limite_inferior_v', 'flujo_inverso', 'tension_salida_v', 'corriente_carga_a',
+                                'factor_potencia', 'demanda_maxima_a', 'prueba_funcional')}),
+        ('Condiciones de la termografía', {'fields': ('termografia_carga_pct', 'termografia_cielo',
+                                                      'termografia_viento')}),
         ('Fotos', {'fields': ('fotos', 'foto_frontal', 'foto_entorno', 'foto_control_unico')}),
         ('Ubicación GPS', {'fields': ('distancia_gps', 'ubicacion_coincide', 'ubicacion_capturada'),
                            'description': 'Con GPS, «ubicación coincide» lo calcula el servidor según la distancia.'}),
@@ -243,25 +262,32 @@ class VerificacionETCAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, G
     list_display = ('id_verificacion', 'equipo_etc', 'fecha_verificacion', 'responsable',
                     'resultado', 'informe')
     list_filter = ('tiene_inconveniente', 'modo_operacion', 'resultado_telemando', 'tecnologia_com',
-                   'inspeccion__resultado', 'requiere_reclamo',
+                   'inspeccion__resultado', 'test_bateria', 'ajustes_proteccion', 'requiere_reclamo',
                    'agencia_responsable', 'responsable')
     list_select_related = ('equipo_etc', 'responsable')
     search_fields = ('id_verificacion', 'equipo_etc__nro_equipo', 'responsable__nombre_completo')
     date_hierarchy = 'fecha_verificacion'
     list_per_page = 25
     inlines = [InspeccionETC]
-    readonly_fields = ('synced_at', 'boton_pdf', 'vista_foto', 'distancia_gps', 'agencia_responsable')
+    readonly_fields = ('synced_at', 'boton_pdf', 'vista_foto', 'distancia_gps', 'agencia_responsable',
+                       'nivel_termografia')
     fieldsets = (
         ('Identificación', {'fields': ('id_verificacion', 'equipo_etc', 'fecha_verificacion',
                                        'responsable', 'agencia_responsable', 'nro_orden_trabajo', 'boton_pdf')}),
         ('Resultado', {'fields': ('tiene_inconveniente', 'fallas', 'observaciones',
                                   'requiere_reclamo', 'prioridad')}),
-        ('Estado operativo y telemando', {'fields': ('modo_operacion', 'recierre', 'prueba_telemando',
-                                                     'resultado_telemando', 'operador_cod',
-                                                     'tension_bateria_v', 'tension_auxiliar_v')}),
+        ('Maniobra y seguridad', {'fields': ('nro_consignacion', 'autorizado_por_cod', 'analisis_seguridad')}),
+        ('Estado operativo y telemando', {'fields': ('posicion_campo', 'posicion_scada', 'modo_operacion',
+                                                     'recierre', 'proteccion', 'falla_tierra',
+                                                     'prueba_telemando', 'resultado_telemando', 'operador_cod')}),
+        ('Alimentación', {'fields': ('tension_bateria_v', 'bateria_fecha_instalacion', 'test_bateria',
+                                     'tension_auxiliar_v')}),
         ('Comunicaciones y control', {'fields': ('tecnologia_com', 'operadora', 'senal_dbm', 'version_firmware',
-                                                 'contador_operaciones', 'desgaste_contactos_pct')}),
-        ('Fotos', {'fields': ('vista_foto', 'foto', 'foto_control')}),
+                                                 'ajustes_proteccion', 'contador_operaciones',
+                                                 'desgaste_contactos_pct', 'registro_eventos_descargado',
+                                                 'ultimo_evento')}),
+        ('Termografía de las conexiones', {'fields': ('termografia_punto', 'termografia_delta_c', 'nivel_termografia')}),
+        ('Fotos', {'fields': ('vista_foto', 'foto', 'foto_control', 'foto_placa', 'foto_gabinete')}),
         ('Ubicación GPS', {'fields': ('distancia_gps', 'ubicacion_coincide', 'ubicacion_capturada'),
                            'description': 'Con GPS, «ubicación coincide» lo calcula el servidor según la distancia.'}),
         ('Registro', {'fields': ('client_uuid', 'synced_at')}),
@@ -284,7 +310,12 @@ class VerificacionETCAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, G
 
     @admin.display(description='Fotos de campo')
     def vista_foto(self, obj):
-        return galeria(('Equipo', obj.foto), ('Panel del control', obj.foto_control))
+        return galeria(('Equipo', obj.foto), ('Panel del control', obj.foto_control), ('Placa', obj.foto_placa),
+                       ('Gabinete abierto', obj.foto_gabinete))
+
+    @admin.display(description='Nivel termográfico')
+    def nivel_termografia(self, obj):
+        return obj.nivel_termografia or '—'
 
     @admin.display(description='Informe')
     def boton_pdf(self, obj):
