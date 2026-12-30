@@ -308,6 +308,11 @@ JAZZMIN_SETTINGS = {
     ],
     "custom_links": {
         "operaciones": [{
+            "name": "Indicadores de inspección",
+            "url": "admin:operaciones_verificacion_indicadores",
+            "icon": "fas fa-clipboard-check",
+            "permissions": ["operaciones.view_verificacion"],
+        }, {
             "name": "Indicadores de reclamos",
             "url": "admin:operaciones_reclamo_indicadores",
             "icon": "fas fa-chart-line",

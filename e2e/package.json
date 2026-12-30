@@ -1,0 +1,11 @@
+{
+  "name": "sigver-e2e",
+  "private": true,
+  "description": "SIGVER: pruebas en el navegador (ver correr.sh)",
+  "scripts": {
+    "test": "./correr.sh"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}

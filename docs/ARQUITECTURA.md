@@ -347,3 +347,47 @@ y tap de ±16 pasos.
 
 **A confirmar con el manual:** frecuencias de inspección, 4 años como edad para
 cambiar la batería, rangos de compensación (±24 V) y de factor de potencia.
+
+### ADR-024: Pruebas en el navegador, indicadores de inspección, historial y Excel
+**Decisión:**
+- **Pruebas de punta a punta en el repositorio** (`e2e/`, Playwright):
+  - `correr.sh` levanta la app como en producción: la misma configuración de
+    nginx del repo (con las rutas cambiadas a una carpeta temporal y sin root),
+    gunicorn y PostGIS. Usa `config.settings.e2e`, que es la de desarrollo con
+    DEBUG apagado.
+  - `1-tecnico`: con un celular simulado, el técnico busca el equipo y abre su
+    tarjeta como lo haría en el campo. Cubre la lista de chequeo, las lecturas,
+    los errores que frenan el guardado (y abren la tarjeta plegada), las fallas
+    deducidas, la visita anterior y el guardado sin señal con el envío al volver.
+  - `2-supervisor`: en el admin, los indicadores, el historial, la exportación
+    a Excel y el acta PDF.
+  - Corren en el CI, en un trabajo aparte (`e2e`).
+- **Indicadores de inspección** (admin, junto a los de reclamos):
+  - cumplimiento del plan por tipo de equipo y por subestación;
+  - ítems no conformes y fallas más frecuentes;
+  - equipos que vuelven a fallar.
+  - Se exportan a Excel. El cálculo está en `operaciones/indicadores_inspeccion.py`.
+  - Los ETC no tienen agencia propia, así que el corte común a los dos tipos de
+    equipo es la subestación.
+- **Historial por equipo** (`operaciones/historial.py`): cada verificación con lo
+  que cambió desde la anterior.
+  - Gráficos en SVG armados en el servidor, sin JavaScript en el admin: una
+    magnitud por gráfico y la paleta categórica validada para daltonismo.
+  - Marca «al límite» cuando los arrastradores llegan al tap ±16.
+- **Exportar a Excel** (`operaciones/excel.py`): una acción en los listados de
+  verificaciones, reclamos, sitios y ETC. Exporta con el mismo alcance por rol,
+  el texto visible de las opciones y fechas que Excel reconoce como fechas.
+
+**Razones:**
+- Los errores que más costaron (el número vacío rechazado, `hidden` vencido por
+  `display: flex`) no los veían las pruebas de Django: aparecen solo con el
+  navegador.
+- Comprobado: si se rompe la marca automática de fallas, la prueba falla.
+- Los datos ya se registraban, pero solo se veían de a una verificación.
+  Anticiparse (una batería que baja, un regulador sin margen de taps) necesita
+  ver la serie.
+
+**Límites:**
+- Las pruebas en el navegador necesitan Linux con nginx; en Windows se confía en el CI.
+- Los indicadores de inventario (el plan) son de todo el inventario: los sitios
+  y ETC no se filtran por rol, igual que en el mapa.

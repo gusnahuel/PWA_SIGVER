@@ -4,7 +4,7 @@ SIGVER - Admin de Operaciones
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.gis.admin import GISModelAdmin
-from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.utils.formats import date_format
 from django.core.exceptions import PermissionDenied
 from django.template.response import TemplateResponse
@@ -18,7 +18,8 @@ from apps.usuarios.permisos import (
     InmutableSalvoAdminEAM, agencias_del_usuario, filtrar_reclamos_por_rol, filtrar_verificaciones_por_rol,
 )
 
-from . import geo, indicadores, reclamos
+from . import geo, indicadores, indicadores_inspeccion, reclamos
+from .excel import ExportarExcelMixin, respuesta_xlsx
 from .models import (
     TipoFallaETC, Verificacion, VerificacionETC,
     PuntoInspeccionTermografia, MedicionTermografia,
@@ -196,7 +197,27 @@ class LecturaUnidadInline(InmutableSalvoAdminEAM, admin.TabularInline):
 
 
 @admin.register(Verificacion)
-class VerificacionAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISModelAdmin):
+class VerificacionAdmin(ExportarExcelMixin, AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISModelAdmin):
+    actions = ('exportar_excel',)
+    nombre_excel = 'verificaciones_reguladores'
+    columnas_excel = (
+        ('Verificación', 'id_verificacion'), ('Fecha', 'fecha_verificacion'), ('Sitio', 'sitio.id_sitio'),
+        ('Componente', 'componente.id_componente'), ('Alimentador', 'sitio.alimentador.codigo'),
+        ('Agencia', 'agencia_responsable.nombre'), ('Técnico', 'responsable.nombre_completo'),
+        ('Estado del sitio', 'estado_sitio'), ('Estado del regulador', 'estado_componente'),
+        ('Estado del control', 'estado_control'), ('Ítems no conformes', 'cant_no_conformes'),
+        ('Ajustes del control', 'ajustes_control'), ('Tensión de referencia (V)', 'tension_referencia_v'),
+        ('Ancho de banda (V)', 'ancho_banda_v'), ('Temporización (s)', 'temporizacion_s'),
+        ('Compensación R (V)', 'compensacion_r_v'), ('Compensación X (V)', 'compensacion_x_v'),
+        ('Limitador', 'limitador_tension'), ('Límite inferior (V)', 'limite_inferior_v'),
+        ('Límite superior (V)', 'limite_superior_v'), ('Flujo inverso', 'flujo_inverso'),
+        ('Tensión de salida (V)', 'tension_salida_v'), ('Corriente de carga (A)', 'corriente_carga_a'),
+        ('Factor de potencia', 'factor_potencia'), ('Demanda máxima (A)', 'demanda_maxima_a'),
+        ('Prueba funcional', 'prueba_funcional'), ('Orden de trabajo', 'nro_orden_trabajo'),
+        ('Consignación', 'nro_consignacion'), ('Autorizó (COD)', 'autorizado_por_cod'),
+        ('Análisis de trabajo seguro', 'analisis_seguridad'), ('Distancia al equipo (m)', 'distancia_equipo_m'),
+        ('Requiere reclamo', 'requiere_reclamo'), ('Prioridad', 'prioridad'), ('Observaciones', 'observaciones'),
+    )
     list_display = ('id_verificacion', 'sitio', 'fecha_verificacion', 'responsable',
                     'estado', 'requiere_reclamo', 'informe')
     list_filter = ('estado_sitio', 'estado_componente', 'ajustes_control', 'lecturas_unidades__modo_control',
@@ -232,9 +253,33 @@ class VerificacionAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISM
         ('Registro', {'fields': ('client_uuid', 'synced_at')}),
     )
 
+    def queryset_excel(self, queryset):
+        return queryset.select_related('sitio__alimentador', 'componente', 'agencia_responsable', 'responsable') \
+            .annotate(cant_no_conformes=Count('inspeccion', filter=Q(inspeccion__resultado='NO_CONFORME')))
+
     @admin.display(description='Estado', ordering='estado_sitio')
     def estado(self, obj):
         return etiqueta(obj.estado_sitio, obj.get_estado_sitio_display(), 'sitio')
+
+    # --- Indicadores de inspección (de reguladores y ETC; cuelgan de acá para tener una URL del admin)
+    def get_urls(self):
+        propias = [path('indicadores/', self.admin_site.admin_view(self.vista_indicadores),
+                        name='operaciones_verificacion_indicadores')]
+        return propias + super().get_urls()
+
+    def vista_indicadores(self, request):
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        ind = indicadores_inspeccion.calcular(request.user, request.GET.get('periodo', indicadores.PERIODO_POR_DEFECTO))
+        if request.GET.get('formato') == 'xlsx':
+            return respuesta_xlsx('indicadores_inspeccion', indicadores_inspeccion.hojas_excel(ind))
+        contexto = {
+            **self.admin_site.each_context(request),
+            'title': 'Indicadores de inspección',
+            'opts': self.model._meta,
+            'ind': ind,
+        }
+        return TemplateResponse(request, 'admin/operaciones/verificacion/indicadores.html', contexto)
 
     @admin.display(description='Informe')
     def informe(self, obj):
@@ -258,7 +303,36 @@ class VerificacionAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISM
 
 
 @admin.register(VerificacionETC)
-class VerificacionETCAdmin(AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISModelAdmin):
+class VerificacionETCAdmin(ExportarExcelMixin, AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISModelAdmin):
+    actions = ('exportar_excel',)
+    nombre_excel = 'verificaciones_etc'
+    columnas_excel = (
+        ('Verificación', 'id_verificacion'), ('Fecha', 'fecha_verificacion'), ('Equipo', 'equipo_etc.nro_equipo'),
+        ('Alimentador', 'equipo_etc.alimentador.codigo'), ('Agencia', 'agencia_responsable.nombre'),
+        ('Técnico', 'responsable.nombre_completo'), ('Con inconveniente', 'tiene_inconveniente'),
+        ('Fallas', lambda v: ', '.join(f.codigo for f in v.fallas.all())),
+        ('Ítems no conformes', 'cant_no_conformes'),
+        ('Posición en campo', 'posicion_campo'), ('Posición en el SCADA', 'posicion_scada'),
+        ('Modo de operación', 'modo_operacion'), ('Recierre', 'recierre'), ('Protección', 'proteccion'),
+        ('Falla a tierra', 'falla_tierra'), ('Prueba de telemando', 'prueba_telemando'),
+        ('Resultado del telemando', 'resultado_telemando'), ('Operador COD', 'operador_cod'),
+        ('Batería (V)', 'tension_bateria_v'), ('Batería instalada', 'bateria_fecha_instalacion'),
+        ('Test de batería', 'test_bateria'), ('Tensión auxiliar (V)', 'tension_auxiliar_v'),
+        ('Tecnología', 'tecnologia_com'), ('Operadora', 'operadora'), ('Señal (dBm)', 'senal_dbm'),
+        ('Firmware', 'version_firmware'), ('Ajustes de protección', 'ajustes_proteccion'),
+        ('Contador de operaciones', 'contador_operaciones'), ('Desgaste de contactos (%)', 'desgaste_contactos_pct'),
+        ('Registro de eventos descargado', 'registro_eventos_descargado'), ('Último evento', 'ultimo_evento'),
+        ('Termografía: punto', 'termografia_punto'), ('Termografía: ΔT (°C)', 'termografia_delta_c'),
+        ('Nivel termográfico', 'nivel_termografia'), ('Orden de trabajo', 'nro_orden_trabajo'),
+        ('Consignación', 'nro_consignacion'), ('Autorizó (COD)', 'autorizado_por_cod'),
+        ('Análisis de trabajo seguro', 'analisis_seguridad'), ('Distancia al equipo (m)', 'distancia_equipo_m'),
+        ('Requiere reclamo', 'requiere_reclamo'), ('Prioridad', 'prioridad'), ('Observaciones', 'observaciones'),
+    )
+
+    def queryset_excel(self, queryset):
+        return queryset.select_related('equipo_etc__alimentador', 'agencia_responsable', 'responsable') \
+            .prefetch_related('fallas') \
+            .annotate(cant_no_conformes=Count('inspeccion', filter=Q(inspeccion__resultado='NO_CONFORME')))
     list_display = ('id_verificacion', 'equipo_etc', 'fecha_verificacion', 'responsable',
                     'resultado', 'informe')
     list_filter = ('tiene_inconveniente', 'modo_operacion', 'resultado_telemando', 'tecnologia_com',
@@ -521,7 +595,7 @@ class HistorialReclamoInline(admin.TabularInline):
 
 
 @admin.register(Reclamo)
-class ReclamoAdmin(admin.ModelAdmin):
+class ReclamoAdmin(ExportarExcelMixin, admin.ModelAdmin):
     form = ReclamoAdminForm
     inlines = (HistorialReclamoInline,)
     list_display = ('id_reclamo', 'equipo', 'estado_badge', 'prioridad_badge', 'plazo',
@@ -535,7 +609,25 @@ class ReclamoAdmin(admin.ModelAdmin):
                      'equipo_etc__nro_equipo')
     autocomplete_fields = ('componente', 'equipo_etc')
     list_per_page = 25
-    actions = ('validar_y_cerrar',)
+    actions = ('validar_y_cerrar', 'exportar_excel')
+    nombre_excel = 'reclamos'
+    columnas_excel = (
+        ('Reclamo', 'id_reclamo'),
+        ('Equipo', lambda r: f'ETC {r.equipo_etc.nro_equipo}' if r.equipo_etc
+         else f'Regulador {r.componente.sitio.id_sitio}' if r.componente else None),
+        ('Estado', 'estado'), ('Prioridad', 'prioridad'),
+        ('Origen', 'origen_reclamo'), ('Descripción', 'descripcion'), ('Recibido', 'fecha_reclamo'),
+        ('Fecha límite', 'fecha_limite'), ('Agencia', 'agencia_responsable.nombre'),
+        ('Técnico asignado', 'responsable_asignado.nombre_completo'), ('Asignado', 'fecha_asignacion'),
+        ('Trabajo enviado', 'fecha_ejecucion'), ('Validado', 'fecha_validacion'),
+        ('Validó', 'validado_por.username'), ('Cerrado', 'fecha_cierre'),
+        ('En plazo', lambda r: r.fecha_ejecucion <= r.fecha_limite if r.fecha_ejecucion and r.fecha_limite else None),
+        ('Observaciones del cierre', 'observaciones_cierre'), ('Motivo de rechazo', 'motivo_rechazo'),
+    )
+
+    def queryset_excel(self, queryset):
+        return queryset.select_related('componente__sitio', 'equipo_etc', 'agencia_responsable',
+                                       'responsable_asignado', 'validado_por')
 
     # Campos ocultos a propósito (siguen en la base): requiere_intervencion, resultado
     # y tipo_reclamo no los usa ninguna regla; la foto "antes" se ve en la galería; el

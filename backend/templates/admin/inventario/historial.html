@@ -1,0 +1,101 @@
+{% extends "admin/base_site.html" %}
+{% load admin_urls %}
+
+{% block title %}Historial · {{ nombre }} | SIGVER{% endblock %}
+{% block content_title %}Historial · {{ nombre }}{% endblock %}
+
+{% block breadcrumbs %}
+<ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'admin:index' %}">Inicio</a></li>
+    <li class="breadcrumb-item"><a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a></li>
+    <li class="breadcrumb-item"><a href="{% url opts|admin_urlname:'change' equipo.pk %}">{{ nombre }}</a></li>
+    <li class="breadcrumb-item active">Historial</li>
+</ol>
+{% endblock %}
+
+{% block content %}
+<div class="sg-indicadores col-12">
+    <p class="sg-nota">Cada verificación, de la más reciente a la más antigua, con lo que cambió desde la visita anterior. Se muestran las verificaciones de las agencias que tenés asignadas.</p>
+
+    {% if graficos %}
+    <div class="sg-columnas">
+        {% for titulo, grafico in graficos %}
+        <section class="sg-tarjeta sg-seccion">
+            <header class="sg-tarjeta-cabecera"><h2 class="sg-titulo-seccion">{{ titulo }}</h2></header>
+            {{ grafico }}
+        </section>
+        {% endfor %}
+    </div>
+    {% elif filas %}
+    <p class="sg-muted">Con una sola verificación todavía no hay evolución que mostrar.</p>
+    {% endif %}
+
+    <section class="sg-tarjeta sg-seccion">
+        <header class="sg-tarjeta-cabecera">
+            <h2 class="sg-titulo-seccion">Verificaciones</h2>
+        </header>
+        {% if not filas %}
+        <p class="sg-muted">Este equipo todavía no tiene verificaciones.</p>
+        {% elif tipo == 'ETC' %}
+        <div class="sg-tabla-scroll">
+            <table class="sg-tabla">
+                <thead><tr>
+                    <th scope="col">Fecha</th><th scope="col">Técnico</th><th scope="col" class="sg-celda-texto">Resultado</th>
+                    <th scope="col">Batería</th><th scope="col">Señal</th><th scope="col">Contador</th>
+                    <th scope="col">Desgaste</th><th scope="col">Termografía</th><th scope="col">Informe</th>
+                </tr></thead>
+                <tbody>
+                {% for f in filas %}{% with v=f.v %}
+                <tr>
+                    <th scope="row"><a href="{% url 'admin:operaciones_verificacionetc_change' v.pk %}">{{ v.fecha_verificacion|date:"d/m/Y" }}</a></th>
+                    <td>{{ v.responsable.nombre_completo|default:"—" }}</td>
+                    <td class="sg-celda-texto">{% if v.tiene_inconveniente %}<span class="sg-badge sg-sitio-critico">Con inconveniente</span>{% if f.fallas %}<span class="sg-muted">{{ f.fallas|join:", " }}</span>{% endif %}{% else %}<span class="sg-badge sg-sitio-normal">Sin novedad</span>{% endif %}</td>
+                    <td>{% if v.tension_bateria_v is not None %}{{ v.tension_bateria_v }} V{% if f.dif_bateria is not None and f.dif_bateria %} <span class="sg-muted">({% if f.dif_bateria > 0 %}+{% endif %}{{ f.dif_bateria }})</span>{% endif %}{% else %}—{% endif %}</td>
+                    <td>{% if v.senal_dbm is not None %}{{ v.senal_dbm }} dBm{% if f.dif_senal %} <span class="sg-muted">({% if f.dif_senal > 0 %}+{% endif %}{{ f.dif_senal }})</span>{% endif %}{% else %}—{% endif %}</td>
+                    <td>{% if v.contador_operaciones is not None %}{{ v.contador_operaciones }}{% if f.operaciones is not None %} <span class="sg-muted">({% if f.operaciones >= 0 %}+{{ f.operaciones }}{% else %}bajó: ¿cambio de control?{% endif %})</span>{% endif %}{% else %}—{% endif %}</td>
+                    <td>{% if v.desgaste_contactos_pct is not None %}{{ v.desgaste_contactos_pct }} %{% else %}—{% endif %}</td>
+                    <td>{% if v.termografia_delta_c is not None %}ΔT {{ v.termografia_delta_c }} °C<span class="sg-muted d-block">{{ v.nivel_termografia }}</span>{% else %}—{% endif %}</td>
+                    <td><a href="{% url 'generar_pdf' 'etc' v.pk %}" target="_blank" rel="noopener">PDF</a></td>
+                </tr>
+                {% endwith %}{% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="sg-nota">Entre paréntesis, la diferencia con la visita anterior.</p>
+        {% else %}
+        <div class="sg-tabla-scroll">
+            <table class="sg-tabla">
+                <thead><tr>
+                    <th scope="col">Fecha</th><th scope="col">Técnico</th><th scope="col">Estado</th>
+                    <th scope="col">No conformes</th><th scope="col">Unidades: contador, tap y arrastradores</th>
+                    <th scope="col">Salida · carga</th><th scope="col">Informe</th>
+                </tr></thead>
+                <tbody>
+                {% for f in filas %}{% with v=f.v %}
+                <tr>
+                    <th scope="row"><a href="{% url 'admin:operaciones_verificacion_change' v.pk %}">{{ v.fecha_verificacion|date:"d/m/Y" }}</a></th>
+                    <td>{{ v.responsable.nombre_completo|default:"—" }}</td>
+                    <td>{% if v.estado_sitio %}<span class="sg-badge sg-sitio-{{ v.estado_sitio|lower }}">{{ v.get_estado_sitio_display }}</span>{% else %}—{% endif %}</td>
+                    <td>{% if f.no_conformes %}<span class="sg-badge sg-plazo-vencido">{{ f.no_conformes }}</span>{% else %}0{% endif %}</td>
+                    <td>
+                        {% for u in f.unidades %}
+                        <div><strong>{{ u.nombre }}:</strong>
+                            {% if u.contador is not None %}{{ u.contador }}{% if u.operaciones is not None %} <span class="sg-muted">({% if u.operaciones >= 0 %}+{{ u.operaciones }}{% else %}bajó: ¿cambio de control?{% endif %})</span>{% endif %}{% else %}—{% endif %}
+                            · tap {{ u.tap|default:"—" }}
+                            {% if u.minimo or u.maximo %}· {{ u.minimo|default:"?" }} / {{ u.maximo|default:"?" }}{% if u.al_limite %} <span class="sg-badge sg-plazo-vencido">al límite</span>{% endif %}{% endif %}
+                        </div>
+                        {% empty %}<span class="sg-muted">Sin lecturas</span>
+                        {% endfor %}
+                    </td>
+                    <td>{% if v.tension_salida_v is not None %}{{ v.tension_salida_v }} V{% else %}—{% endif %} · {% if v.corriente_carga_a is not None %}{{ v.corriente_carga_a }} A{% else %}—{% endif %}</td>
+                    <td><a href="{% url 'generar_pdf' 'regulador' v.pk %}" target="_blank" rel="noopener">PDF</a></td>
+                </tr>
+                {% endwith %}{% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="sg-nota">Entre paréntesis, las operaciones desde la visita anterior. «Al límite»: los arrastradores llegaron al tap ±16, el regulador ya no puede compensar más en ese sentido.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

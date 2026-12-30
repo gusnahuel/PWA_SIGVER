@@ -1,0 +1,194 @@
+{% extends "admin/base_site.html" %}
+{% load sigver_admin %}
+
+{% block title %}Indicadores de inspección | SIGVER{% endblock %}
+{% block content_title %}Indicadores de inspección{% endblock %}
+
+{% block breadcrumbs %}
+<ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'admin:index' %}">Inicio</a></li>
+    <li class="breadcrumb-item"><a href="{% url 'admin:operaciones_verificacion_changelist' %}">Verificaciones</a></li>
+    <li class="breadcrumb-item active">Indicadores de inspección</li>
+</ol>
+{% endblock %}
+
+{% block content %}
+<div class="sg-indicadores col-12">
+
+    <div class="sg-tarjeta-cabecera">
+        <nav class="sg-periodos" aria-label="Período">
+            {% for clave, nombre in ind.periodos %}
+            <a href="?periodo={{ clave }}" class="sg-periodo{% if clave == ind.periodo %} activo{% endif %}"
+               {% if clave == ind.periodo %}aria-current="true"{% endif %}>{{ nombre }}</a>
+            {% endfor %}
+        </nav>
+        <a class="btn btn-outline-primary btn-sm" href="?periodo={{ ind.periodo }}&amp;formato=xlsx">
+            <i class="fas fa-file-excel" aria-hidden="true"></i> Exportar a Excel
+        </a>
+    </div>
+    <p class="sg-nota">Verificaciones hechas en el período, dentro de las agencias que tenés asignadas. El cumplimiento del plan es de hoy, sobre todo el inventario.</p>
+
+    {% with r=ind.plan.reguladores e=ind.plan.etc %}
+    <section class="sg-kpis" aria-label="Resumen">
+        <a class="sg-kpi sg-kpi-enlace{% if r.vencidos %} sg-kpi-alerta{% endif %}"
+           href="{% url 'admin:inventario_sitio_changelist' %}?inspeccion=vencida">
+            <span class="sg-kpi-titulo">Reguladores al día</span>
+            <span class="sg-kpi-valor">{% if r.pct_al_dia is not None %}{{ r.pct_al_dia }} %{% else %}—{% endif %}</span>
+            <span class="sg-kpi-ayuda">{{ r.al_dia }} de {{ r.total }} · {{ r.vencidos }} vencido{{ r.vencidos|pluralize }} <i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+        </a>
+        <a class="sg-kpi sg-kpi-enlace{% if e.vencidos %} sg-kpi-alerta{% endif %}"
+           href="{% url 'admin:inventario_equipoetc_changelist' %}?inspeccion=vencida">
+            <span class="sg-kpi-titulo">ETC al día</span>
+            <span class="sg-kpi-valor">{% if e.pct_al_dia is not None %}{{ e.pct_al_dia }} %{% else %}—{% endif %}</span>
+            <span class="sg-kpi-ayuda">{{ e.al_dia }} de {{ e.total }} · {{ e.vencidos }} vencido{{ e.vencidos|pluralize }} <i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+        </a>
+        <div class="sg-kpi">
+            <span class="sg-kpi-titulo">Verificaciones</span>
+            <span class="sg-kpi-valor">{{ ind.verificaciones }}</span>
+            <span class="sg-kpi-ayuda">{{ ind.verificaciones_reguladores }} de reguladores · {{ ind.verificaciones_etc }} de ETC</span>
+        </div>
+        <div class="sg-kpi">
+            <span class="sg-kpi-titulo">Con problemas</span>
+            <span class="sg-kpi-valor">{% if ind.pct_con_problemas is not None %}{{ ind.pct_con_problemas }} %{% else %}—{% endif %}</span>
+            <span class="sg-kpi-ayuda">{{ ind.con_problemas }} con ítems no conformes, fallas o reclamo</span>
+        </div>
+    </section>
+
+    <div class="sg-columnas">
+        <section class="sg-tarjeta sg-seccion">
+            <header class="sg-tarjeta-cabecera">
+                <h2 class="sg-titulo-seccion">Cumplimiento del plan</h2>
+            </header>
+            <ul class="sg-medidores sg-medidores-anchos">
+                <li class="sg-medidor{% if r.pct_al_dia is not None and r.pct_al_dia < 100 %} excedido{% endif %}">
+                    <span class="sg-medidor-nombre">Reguladores</span>
+                    <span class="sg-medidor-barra" role="img" aria-label="{{ r.al_dia }} de {{ r.total }} al día">
+                        {% if r.total %}<span class="sg-medidor-relleno" style="width: {{ r.pct_al_dia }}%"></span>{% endif %}
+                    </span>
+                    <span class="sg-medidor-cifra">{{ r.al_dia }} <span class="sg-muted">de {{ r.total }} · cada {{ r.dias }} días</span></span>
+                </li>
+                <li class="sg-medidor{% if e.pct_al_dia is not None and e.pct_al_dia < 100 %} excedido{% endif %}">
+                    <span class="sg-medidor-nombre">ETC</span>
+                    <span class="sg-medidor-barra" role="img" aria-label="{{ e.al_dia }} de {{ e.total }} al día">
+                        {% if e.total %}<span class="sg-medidor-relleno" style="width: {{ e.pct_al_dia }}%"></span>{% endif %}
+                    </span>
+                    <span class="sg-medidor-cifra">{{ e.al_dia }} <span class="sg-muted">de {{ e.total }} · cada {{ e.dias }} días</span></span>
+                </li>
+            </ul>
+            <p class="sg-nota">La barra llena es todo el inventario al día. {{ r.nunca|add:e.nunca }} equipo{{ r.nunca|add:e.nunca|pluralize }} nunca se verificó con SIGVER. Los días se cambian en «Planes de inspección».</p>
+        </section>
+
+        <section class="sg-tarjeta sg-seccion">
+            <header class="sg-tarjeta-cabecera">
+                <h2 class="sg-titulo-seccion">Vencidos por subestación</h2>
+            </header>
+            {% if ind.plan.por_subestacion %}
+            <div class="sg-tabla-scroll">
+                <table class="sg-tabla">
+                    <thead><tr>
+                        <th scope="col">Subestación</th><th scope="col">Reguladores</th><th scope="col">ETC</th><th scope="col">Al día</th>
+                    </tr></thead>
+                    <tbody>
+                    {% for s in ind.plan.por_subestacion %}
+                    <tr>
+                        <th scope="row">{{ s.nombre }}</th>
+                        <td>{% if s.reguladores.vencidos %}<span class="sg-badge sg-plazo-vencido">{{ s.reguladores.vencidos }}</span>{% else %}0{% endif %} <span class="sg-muted">de {{ s.reguladores.total }}</span></td>
+                        <td>{% if s.etc.vencidos %}<span class="sg-badge sg-plazo-vencido">{{ s.etc.vencidos }}</span>{% else %}0{% endif %} <span class="sg-muted">de {{ s.etc.total }}</span></td>
+                        <td>{% if s.pct_al_dia is not None %}{{ s.pct_al_dia }} %{% else %}—{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="sg-muted">No hay equipos en el inventario.</p>
+            {% endif %}
+        </section>
+    </div>
+    {% endwith %}
+
+    <div class="sg-columnas">
+        <section class="sg-tarjeta sg-seccion">
+            <header class="sg-tarjeta-cabecera">
+                <h2 class="sg-titulo-seccion">Ítems no conformes más frecuentes</h2>
+            </header>
+            {% if ind.items %}
+            <div class="sg-tabla-scroll">
+                <table class="sg-tabla">
+                    <thead><tr>
+                        <th scope="col">Ítem</th><th scope="col">Veces</th><th scope="col">De lo revisado</th><th scope="col">Equipos</th>
+                    </tr></thead>
+                    <tbody>
+                    {% for i in ind.items %}
+                    <tr>
+                        <th scope="row" class="sg-celda-texto">{{ i.item__descripcion }} <span class="sg-muted">{{ i.tipo }} · {{ i.item__grupo }}</span></th>
+                        <td>{{ i.veces }}</td>
+                        <td>{% if i.pct is not None %}{{ i.pct }} %{% else %}—{% endif %}</td>
+                        <td>{{ i.equipos }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="sg-muted">Ningún ítem no conforme en este período.</p>
+            {% endif %}
+        </section>
+
+        <section class="sg-tarjeta sg-seccion">
+            <header class="sg-tarjeta-cabecera">
+                <h2 class="sg-titulo-seccion">Fallas más repetidas en los ETC</h2>
+            </header>
+            {% if ind.fallas %}
+            <div class="sg-tabla-scroll">
+                <table class="sg-tabla">
+                    <thead><tr>
+                        <th scope="col">Falla</th><th scope="col">Gravedad</th><th scope="col">Veces</th><th scope="col">Equipos</th>
+                    </tr></thead>
+                    <tbody>
+                    {% for f in ind.fallas %}
+                    <tr>
+                        <th scope="row" class="sg-celda-texto">{{ f.tipofallaetc__codigo }} <span class="sg-muted">{{ f.tipofallaetc__descripcion }}</span></th>
+                        <td>{{ f.gravedad }}</td>
+                        <td>{{ f.veces }} <span class="sg-muted">({{ f.pct }} %)</span></td>
+                        <td>{{ f.equipos }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="sg-muted">Ninguna falla registrada en este período.</p>
+            {% endif %}
+        </section>
+    </div>
+
+    <section class="sg-tarjeta sg-seccion">
+        <header class="sg-tarjeta-cabecera">
+            <h2 class="sg-titulo-seccion">Equipos que vuelven a fallar</h2>
+        </header>
+        {% if ind.repetidos %}
+        <div class="sg-tabla-scroll">
+            <table class="sg-tabla">
+                <thead><tr>
+                    <th scope="col">Equipo</th><th scope="col">Verificaciones con problemas</th><th scope="col">Última</th><th scope="col"></th>
+                </tr></thead>
+                <tbody>
+                {% for r in ind.repetidos %}
+                <tr>
+                    <th scope="row">{{ r.tipo }} {{ r.codigo }}</th>
+                    <td>{{ r.veces }}</td>
+                    <td>{{ r.ultima|date:"d/m/Y" }}</td>
+                    <td><a href="{% url 'admin:inventario_'|add:r.url_tipo|add:'_historial' r.id %}">Ver historial <i class="fas fa-chevron-right" aria-hidden="true"></i></a></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="sg-muted">Ningún equipo tuvo problemas en más de una verificación en este período.</p>
+        {% endif %}
+        <p class="sg-nota">Un regulador «con problemas» tuvo algún ítem no conforme o requirió reclamo; un ETC, algún inconveniente. Repetirse en el período sugiere una revisión de fondo y no solo corregir.</p>
+    </section>
+</div>
+{% endblock %}

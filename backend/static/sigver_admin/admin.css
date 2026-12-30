@@ -529,3 +529,28 @@ a.sg-fila:hover { background: var(--sg-azul-suave); color: var(--sg-texto); }
 
 /* Texto de ayuda arriba de un formulario (p. ej. «Añadir usuario») */
 .sg-nota-form { margin: 0 0 16px; color: var(--sg-texto-2); font-size: .9rem; }
+
+/* ==========================================
+   Gráficos del historial de un equipo (SVG de apps/operaciones/historial.py)
+   ========================================== */
+.sg-grafico { width: 100%; height: auto; display: block; overflow: visible; }
+.sg-grafico-grilla { stroke: var(--sg-borde); stroke-width: 1; }
+.sg-grafico-eje { font-size: 11px; fill: var(--sg-texto-3); font-variant-numeric: tabular-nums; }
+.sg-grafico-linea { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.sg-grafico .sg-grafico-punto circle + circle { stroke: var(--sg-superficie); stroke-width: 2; }
+.sg-grafico .sg-grafico-punto:hover circle + circle { r: 6; }
+.sg-grafico-valor { font-size: 12px; font-weight: 600; fill: var(--sg-texto); font-variant-numeric: tabular-nums; }
+/* Series: paleta categórica validada (claro / oscuro), siempre en este orden */
+.sg-serie-1 { stroke: #257de0; fill: #257de0; }
+.sg-serie-2 { stroke: #f47230; fill: #f47230; }
+.sg-serie-3 { stroke: #00b894; fill: #00b894; }
+path.sg-grafico-linea { fill: none; }
+[data-bs-theme=dark] .sg-serie-1 { stroke: #338ced; fill: #338ced; }
+[data-bs-theme=dark] .sg-serie-2 { stroke: #e76624; fill: #e76624; }
+[data-bs-theme=dark] .sg-serie-3 { stroke: #00a888; fill: #00a888; }
+/* Tablas angostas con descripciones largas: el texto baja de renglón y los números quedan a la vista */
+.sg-tabla .sg-celda-texto { white-space: normal; min-width: 10rem; text-align: left; }
+.sg-tabla .sg-celda-texto .sg-muted { display: block; font-weight: 400; font-size: .8rem; }
+.sg-medidores-anchos .sg-medidor { grid-template-columns: 100px 1fr 170px; }
+/* Un bloque de dos columnas no queda pegado a la tarjeta que sigue */
+.sg-indicadores .sg-columnas { margin-bottom: 18px; }

@@ -3,13 +3,20 @@ SIGVER - Admin de Inventario
 """
 from django.contrib import admin
 from django.contrib.gis.admin import GISModelAdmin
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
+from apps.operaciones.excel import ExportarExcelMixin
+from apps.operaciones.historial import historial_etc, historial_regulador
+from apps.operaciones.models import Verificacion, VerificacionETC
 from apps.operaciones.plan_inspeccion import (
     con_ultima_verificacion_sitio, dias_por_tipo, filtro_vencidos, proxima_inspeccion,
 )
-from apps.usuarios.permisos import filtrar_personal_por_rol
+from apps.usuarios.permisos import filtrar_personal_por_rol, filtrar_verificaciones_por_rol
 
 from .models import (
     SeccionRegional, Agencia, Personal,
@@ -157,15 +164,81 @@ class ProximaInspeccionAdmin:
             return format_html('<span class="sg-badge sg-sitio-critico">Vencida ({})</span>', fecha.strftime('%d/%m/%Y'))
         return fecha.strftime('%d/%m/%Y')
 
+    def proxima_excel(self, obj):
+        """Para la exportación: la fecha, o «Nunca verificado»."""
+        dias = getattr(self, '_dias', None) or dias_por_tipo()[self.tipo_plan]
+        return proxima_inspeccion(getattr(obj, self.campo_ultima), dias) or 'Nunca verificado'
+
+    @admin.action(description='Exportar a Excel', permissions=['view'])
+    def exportar_excel(self, request, queryset):
+        self._dias = dias_por_tipo()[self.tipo_plan]
+        return super().exportar_excel(request, queryset)
+
+
+class HistorialEquipoAdmin:
+    """
+    «Historial»: la evolución del equipo visita a visita (gráficos y tabla).
+    Las verificaciones que se muestran respetan el alcance por rol.
+    """
+    tipo_historial = None   # 'REGULADOR' o 'ETC'
+
+    def get_urls(self):
+        nombre = f'{self.opts.app_label}_{self.opts.model_name}_historial'
+        propias = [path('<uuid:pk>/historial/', self.admin_site.admin_view(self.vista_historial), name=nombre)]
+        return propias + super().get_urls()
+
+    def vista_historial(self, request, pk):
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        equipo = get_object_or_404(self.model, pk=pk)
+        if self.tipo_historial == 'ETC':
+            qs = VerificacionETC.objects.filter(equipo_etc=equipo)
+            filas, graficos = historial_etc(filtrar_verificaciones_por_rol(request.user, qs))
+            nombre = f'ETC {equipo.nro_equipo}'
+        else:
+            qs = Verificacion.objects.filter(sitio=equipo)
+            filas, graficos = historial_regulador(filtrar_verificaciones_por_rol(request.user, qs))
+            nombre = f'Regulador {equipo.id_sitio}'
+        contexto = {
+            **self.admin_site.each_context(request),
+            'title': f'Historial · {nombre}',
+            'opts': self.opts,
+            'equipo': equipo,
+            'nombre': nombre,
+            'tipo': self.tipo_historial,
+            'filas': filas,
+            'graficos': graficos,
+        }
+        return TemplateResponse(request, 'admin/inventario/historial.html', contexto)
+
+    @admin.display(description='Historial')
+    def historial(self, obj):
+        if not obj.pk:
+            return '—'
+        url = reverse(f'admin:{self.opts.app_label}_{self.opts.model_name}_historial', args=[obj.pk])
+        return format_html('<a href="{}"><i class="fas fa-chart-line" aria-hidden="true"></i> Ver historial</a>', url)
+
 
 @admin.register(Sitio)
-class SitioAdmin(ProximaInspeccionAdmin, CargaEnCampoAdmin, GISModelAdmin):
-    campo_ultima, tipo_plan = 'ultima_verificacion', 'REGULADOR'
-    list_display = ('id_sitio', 'cod_sitio', 'alimentador', 'agencia', 'estado', 'proxima', 'cargado_por_nombre')
+class SitioAdmin(HistorialEquipoAdmin, ProximaInspeccionAdmin, ExportarExcelMixin, CargaEnCampoAdmin, GISModelAdmin):
+    campo_ultima, tipo_plan, tipo_historial = 'ultima_verificacion', 'REGULADOR', 'REGULADOR'
+    list_display = ('id_sitio', 'cod_sitio', 'alimentador', 'agencia', 'estado', 'proxima', 'historial',
+                    'cargado_por_nombre')
+    actions = ('exportar_excel',)
+    nombre_excel = 'reguladores'
+    columnas_excel = (
+        ('Sitio', 'id_sitio'), ('Código', 'cod_sitio'), ('Alimentador', 'alimentador.codigo'),
+        ('Subestación', 'alimentador.subestacion.codigo'), ('Agencia', 'agencia.nombre'),
+        ('Banco', 'configuracion_banco'), ('Estado', 'estado_general'),
+        ('Última verificación', 'ultima_verificacion'), ('Próxima inspección', 'proxima_excel'),
+    )
+
+    def queryset_excel(self, queryset):
+        return queryset.select_related('alimentador__subestacion', 'agencia')
     list_filter = ('estado_general', VencidaSitios, CargadoEnCampoFilter, 'agencia', 'alimentador__subestacion')
     list_select_related = ('alimentador', 'agencia')
     search_fields = ('id_sitio', 'cod_sitio')
-    readonly_fields = ('created_at', 'updated_at')
+    readonly_fields = ('historial', 'created_at', 'updated_at')
     list_per_page = 25
 
     def get_queryset(self, request):
@@ -203,13 +276,26 @@ class ElementoEquipoAdmin(admin.ModelAdmin):
 
 
 @admin.register(EquipoETC)
-class EquipoETCAdmin(ProximaInspeccionAdmin, CargaEnCampoAdmin, admin.ModelAdmin):
-    campo_ultima, tipo_plan = 'fecha_ultima_verificacion', 'ETC'
+class EquipoETCAdmin(HistorialEquipoAdmin, ProximaInspeccionAdmin, ExportarExcelMixin, CargaEnCampoAdmin,
+                     admin.ModelAdmin):
+    campo_ultima, tipo_plan, tipo_historial = 'fecha_ultima_verificacion', 'ETC', 'ETC'
     list_display = ('nro_equipo', 'alimentador', 'estado_seccionador', 'tiene_problema_actual',
-                    'fecha_ultima_verificacion', 'proxima', 'cargado_por_nombre')
+                    'fecha_ultima_verificacion', 'proxima', 'historial', 'cargado_por_nombre')
+    actions = ('exportar_excel',)
+    nombre_excel = 'equipos_etc'
+    columnas_excel = (
+        ('Equipo', 'nro_equipo'), ('Alimentador', 'alimentador.codigo'),
+        ('Subestación', 'alimentador.subestacion.codigo'), ('Sitio', 'sitio.id_sitio'),
+        ('Seccionador', 'estado_seccionador'), ('Con problema', 'tiene_problema_actual'),
+        ('Última verificación', 'fecha_ultima_verificacion'),
+        ('Próxima inspección', 'proxima_excel'),
+    )
     list_filter = ('estado_seccionador', 'tiene_problema_actual', VencidaETC, CargadoEnCampoFilter,
                    'alimentador__subestacion')
     list_select_related = ('alimentador',)
     search_fields = ('nro_equipo',)
-    readonly_fields = ('created_at', 'updated_at')
+    readonly_fields = ('historial', 'created_at', 'updated_at')
     list_per_page = 25
+
+    def queryset_excel(self, queryset):
+        return queryset.select_related('alimentador__subestacion', 'sitio')

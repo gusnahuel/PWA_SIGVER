@@ -97,3 +97,9 @@ backups/
 
 # Registro de errores del servidor (backend/logs/errores.log)
 backend/logs/
+
+# Pruebas en el navegador
+e2e/node_modules/
+e2e/.entorno/
+e2e/test-results/
+e2e/playwright-report/

@@ -69,9 +69,18 @@ desarrollo (ruff, pytest) van en el entorno virtual de la PC:
 `scripts/test.sh apps.operaciones` (una app). Usan una base temporal y siempre la
 configuración de desarrollo, así que funcionan también con el modo ngrok activo.
 
+**Pruebas en el navegador (`e2e/`):** un celular simulado hace el recorrido del
+técnico (regulador, ETC, errores que la app frena, guardado sin señal) y después
+el supervisor revisa en el admin indicadores, historial, Excel y acta PDF. Levantan
+la app como en producción (nginx, gunicorn y PostGIS) con una base que borran y
+cargan en cada corrida. Las corre el CI; en una PC con Linux, nginx y Node 22:
+`cd e2e && npm ci && npx playwright install chromium && ./correr.sh`
+(con `DB_NAME`, `DB_USER`, etc. de una base **solo para esto**).
+
 **Integración continua:** GitHub Actions corre ruff, el control de migraciones,
-la sintaxis de la PWA y todas las pruebas contra PostGIS en cada push
-(`.github/workflows/ci.yml`).
+la sintaxis de la PWA, todas las pruebas contra PostGIS y las pruebas en el
+navegador en cada push (`.github/workflows/ci.yml`). Si estas fallan, el informe
+con capturas queda como artefacto `e2e-informe` de la corrida.
 
 ### HTTPS y celulares de prueba
 

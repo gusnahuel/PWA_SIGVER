@@ -6,7 +6,7 @@ import json
 import shutil
 import tempfile
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.contrib.admin.sites import site as admin_site
 from django.contrib.gis.geos import Point
@@ -2004,3 +2004,168 @@ class ManiobraAjustesYPlanTests(BaseSigverTest):
         self.assertContains(al_dia, 'SIT-TST-1')
         self.assertEqual(self.client.get(reverse('admin:inventario_equipoetc_changelist') + '?inspeccion=vencida')
                          .status_code, 200)
+
+
+class IndicadoresHistorialExcelTests(BaseSigverTest):
+    """Indicadores de inspección, historial por equipo y exportación a Excel (admin)."""
+    url_reg = '/api/operaciones/verificaciones/'
+    url_etc = '/api/operaciones/verificaciones-etc/'
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.unidad = ElementoEquipo.objects.create(componente=cls.componente, identificador_elemento='Fase R')
+
+    def etc(self, dias_atras, **extra):
+        datos = {
+            'id_verificacion': f'VERIF-ETC-{uuid.uuid4().hex[:8]}', 'client_uuid': str(uuid.uuid4()),
+            'equipo_etc': str(self.equipo.id), 'tiene_inconveniente': 'false', 'requiere_reclamo': 'false',
+            'prioridad': '', 'fecha_verificacion': (timezone.now() - timedelta(days=dias_atras)).isoformat(),
+        }
+        datos.update(extra)
+        res = self.cliente(self.tecnico).post(self.url_etc, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+
+    def regulador(self, dias_atras, contador, minimo=-2, maximo=8, **extra):
+        lectura = {'elemento': str(self.unidad.id), 'contador_operaciones': contador, 'posicion_tap': 3,
+                   'tap_minimo': minimo, 'tap_maximo': maximo, 'modo_control': 'AUTOMATICO'}
+        datos = self.datos_regulador(lecturas_unidades=json.dumps([lectura]), **extra)
+        datos['fecha_verificacion'] = (timezone.now() - timedelta(days=dias_atras)).isoformat()
+        res = self.cliente(self.tecnico).post(self.url_reg, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+
+    def falla(self, numero):
+        return str(TipoFallaETC.objects.get(numero=numero).pk)
+
+    def no_conforme(self, codigo='R-T02'):
+        item = ItemInspeccion.objects.get(codigo=codigo)
+        return json.dumps([{'item': item.pk, 'resultado': 'NO_CONFORME', 'observacion': 'Fuga en la junta'}])
+
+    def cargar_historia(self):
+        # ETC: la batería baja de visita en visita y dos veces se encontró un problema
+        # (la API no acepta verificaciones de más de 60 días)
+        self.etc(50, tension_bateria_v='25.1', senal_dbm='-80', contador_operaciones='400', tiene_inconveniente='true',
+                 fallas=[self.falla(22)])
+        self.etc(20, tension_bateria_v='24.2', senal_dbm='-86', contador_operaciones='412')
+        self.etc(2, tension_bateria_v='23.0', senal_dbm='-91', contador_operaciones='430', tiene_inconveniente='true',
+                 fallas=[self.falla(22), self.falla(18)])
+        # Regulador: el contador sube y los arrastradores llegan al extremo; dos veces con ítems no conformes
+        self.regulador(40, 15000, inspeccion=self.no_conforme())
+        self.regulador(5, 15800, maximo=16, inspeccion=self.no_conforme())
+
+    def test_indicadores_de_inspeccion(self):
+        self.cargar_historia()
+        self.client.force_login(self.supervisor)
+        res = self.client.get(reverse('admin:operaciones_verificacion_indicadores') + '?periodo=90')
+        self.assertEqual(res.status_code, 200)
+        ind = res.context['ind']
+        # Plan: el regulador (180 días) y el ETC (90) están al día
+        self.assertEqual((ind['plan']['reguladores']['al_dia'], ind['plan']['etc']['al_dia']), (1, 1))
+        self.assertEqual(ind['plan']['por_subestacion'][0]['nombre'], 'TSTSE')
+        self.assertEqual((ind['verificaciones_reguladores'], ind['verificaciones_etc'], ind['con_problemas']),
+                         (2, 3, 4))
+        self.assertEqual([(i['item__codigo'], i['veces'], i['equipos']) for i in ind['items']], [('R-T02', 2, 1)])
+        self.assertEqual([(f['tipofallaetc__codigo'], f['veces']) for f in ind['fallas']][0][1], 2)
+        self.assertEqual(sorted((r['tipo'], r['veces']) for r in ind['repetidos']), [('ETC', 2), ('Regulador', 2)])
+        self.assertContains(res, 'Equipos que vuelven a fallar')
+        # En 30 días ya no se repite nada
+        res = self.client.get(reverse('admin:operaciones_verificacion_indicadores') + '?periodo=30')
+        self.assertEqual(res.context['ind']['repetidos'], [])
+
+    def test_indicadores_respetan_el_alcance_y_el_plan_vencido(self):
+        self.cargar_historia()
+        otro = Usuario.objects.create_user('super2', password='x', rol='supervisor_zona')
+        otro.agencias_asignadas.add(self.otra_agencia)
+        self.client.force_login(otro)
+        ind = self.client.get(reverse('admin:operaciones_verificacion_indicadores')).context['ind']
+        self.assertEqual((ind['verificaciones'], ind['items'], ind['fallas']), (0, [], []))
+        # El plan es de todo el inventario: con 1 día entre inspecciones, el regulador queda vencido
+        PlanInspeccion.objects.filter(tipo_equipo='REGULADOR').update(dias_entre_inspecciones=1)
+        ind = self.client.get(reverse('admin:operaciones_verificacion_indicadores')).context['ind']
+        self.assertEqual((ind['plan']['reguladores']['vencidos'], ind['plan']['reguladores']['pct_al_dia']), (1, 0))
+
+    def test_indicadores_en_excel(self):
+        from openpyxl import load_workbook
+        self.cargar_historia()
+        self.client.force_login(self.supervisor)
+        res = self.client.get(reverse('admin:operaciones_verificacion_indicadores') + '?formato=xlsx')
+        self.assertEqual(res['Content-Type'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        self.assertIn('indicadores_inspeccion_', res['Content-Disposition'])
+        libro = load_workbook(io.BytesIO(res.content))
+        self.assertEqual(libro.sheetnames, ['Cumplimiento del plan', 'Por subestación', 'Ítems no conformes',
+                                            'Fallas de los ETC', 'Vuelven a fallar'])
+        self.assertEqual([c.value for c in libro['Ítems no conformes'][2]][:1], ['R-T02'])
+
+    def test_historial_etc_y_regulador(self):
+        self.cargar_historia()
+        self.client.force_login(self.supervisor)
+        res = self.client.get(reverse('admin:inventario_equipoetc_historial', args=[self.equipo.pk]))
+        self.assertEqual(res.status_code, 200)
+        filas = res.context['filas']
+        self.assertEqual(len(filas), 3)
+        # La más reciente primero, con lo que cambió desde la anterior
+        self.assertEqual((str(filas[0]['dif_bateria']), filas[0]['dif_senal'], filas[0]['operaciones']),
+                         ('-1.2', -5, 18))
+        self.assertIsNone(filas[-1]['dif_bateria'])
+        self.assertEqual(len(res.context['graficos']), 3)   # batería, señal y contador
+        self.assertContains(res, 'sg-grafico-linea')
+        self.assertContains(res, 'Tensión de la batería')
+
+        res = self.client.get(reverse('admin:inventario_sitio_historial', args=[self.sitio.pk]))
+        filas = res.context['filas']
+        unidad = filas[0]['unidades'][0]
+        self.assertEqual((unidad['nombre'], unidad['operaciones'], unidad['al_limite']), ('Fase R', 800, True))
+        self.assertEqual(filas[0]['no_conformes'], 1)
+        self.assertContains(res, 'al límite')
+        # Enlace desde la ficha del equipo
+        ficha = self.client.get(reverse('admin:inventario_equipoetc_change', args=[self.equipo.pk]))
+        self.assertContains(ficha, reverse('admin:inventario_equipoetc_historial', args=[self.equipo.pk]))
+
+    def test_historial_respeta_el_alcance(self):
+        self.cargar_historia()
+        otro = Usuario.objects.create_user('super3', password='x', rol='supervisor_zona')
+        otro.agencias_asignadas.add(self.otra_agencia)
+        self.client.force_login(otro)
+        res = self.client.get(reverse('admin:inventario_equipoetc_historial', args=[self.equipo.pk]))
+        self.assertEqual((res.status_code, res.context['filas'], res.context['graficos']), (200, [], []))
+        self.client.force_login(self.tecnico)   # sin acceso al admin
+        res = self.client.get(reverse('admin:inventario_equipoetc_historial', args=[self.equipo.pk]))
+        self.assertEqual(res.status_code, 302)
+
+    def test_exportar_a_excel_desde_los_listados(self):
+        from openpyxl import load_workbook
+        self.cargar_historia()
+        self.client.force_login(self.supervisor)
+
+        def exportar(modelo, ids):
+            res = self.client.post(reverse(f'admin:{modelo}_changelist'),
+                                   {'action': 'exportar_excel', '_selected_action': [str(i) for i in ids]})
+            self.assertEqual(res.status_code, 200, modelo)
+            hoja = load_workbook(io.BytesIO(res.content)).active
+            return [[c.value for c in fila] for fila in hoja.iter_rows()]
+
+        filas = exportar('operaciones_verificacionetc', VerificacionETC.objects.values_list('pk', flat=True))
+        encabezados = filas[0]
+        self.assertEqual(len(filas), 4)
+        ultima = next(f for f in filas[1:] if f[encabezados.index('Batería (V)')] == 23.0)
+        self.assertEqual(ultima[encabezados.index('Equipo')], 'TST-99')
+        self.assertEqual(ultima[encabezados.index('Con inconveniente')], 'Sí')
+        self.assertEqual(sorted(ultima[encabezados.index('Fallas')].split(', ')),
+                         sorted(TipoFallaETC.objects.filter(numero__in=(18, 22)).values_list('codigo', flat=True)))
+        self.assertIsInstance(ultima[encabezados.index('Fecha')], datetime)
+
+        filas = exportar('operaciones_verificacion', Verificacion.objects.values_list('pk', flat=True))
+        self.assertEqual([f[filas[0].index('Ítems no conformes')] for f in filas[1:]], [1, 1])
+        self.assertEqual(filas[1][filas[0].index('Estado del sitio')], 'Normal')   # el texto, no la clave
+
+        filas = exportar('inventario_equipoetc', [self.equipo.pk])
+        self.assertEqual(filas[0][-1], 'Próxima inspección')
+        self.assertIsInstance(filas[1][-1], datetime)   # fecha (Excel la guarda como fecha y hora)
+
+        filas = exportar('inventario_sitio', [self.sitio.pk])
+        self.assertEqual(filas[1][0], 'SIT-TST-1')
+
+        reclamo = Reclamo.objects.create(id_reclamo='REC-XLS', equipo_etc=self.equipo, descripcion='Batería',
+                                         agencia_responsable=self.agencia)
+        filas = exportar('operaciones_reclamo', [reclamo.pk])
+        self.assertEqual((filas[1][0], filas[1][1]), ('REC-XLS', 'ETC TST-99'))
