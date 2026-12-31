@@ -18,7 +18,7 @@ async function abrirPorVisitar(browser, geolocalizacion) {
     const errores = vigilarErrores(pagina);
     await ingresar(pagina, 'tec_e2e');
     // Los reclamos se bajan al ingresar y quedan guardados en el celular
-    await expect.poll(() => pagina.evaluate(() => localStorage.getItem('sigver_reclamos_cache'))).not.toBeNull();
+    await expect.poll(() => pagina.evaluate(() => localStorage.getItem('sigver_reclamos_cache')).catch(() => null)).not.toBeNull();
     await pagina.click('#nav-inferior [data-accion="abrir-por-visitar"]');
     await expect(pagina.locator('#sheet-por-visitar')).toHaveClass(/active/);
     await expect(pagina.locator('#lista-por-visitar .spinner')).toHaveCount(0);

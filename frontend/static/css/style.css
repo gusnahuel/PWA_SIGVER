@@ -732,6 +732,26 @@ input[type="file"].form-control { padding: 10px; font-size: 14px; }
 }
 #sheet-reclamos .sheet-header, #sheet-por-visitar .sheet-header { margin-bottom: 0; }
 
+/* Avisos al supervisor, arriba de la lista de reclamos */
+#avisos-supervisor {
+    flex-shrink: 0;
+    margin: 0 16px 12px;
+    padding: 12px 14px;
+    border-radius: var(--radius-lg);
+    background: var(--ande-yellow-soft);
+    display: flex; flex-direction: column; gap: 10px;
+}
+.avisos-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 700; color: var(--ande-blue); }
+.link-boton { border: none; background: none; padding: 4px 0; color: var(--ande-blue); font-size: 13px; font-weight: 600; text-decoration: underline; }
+.aviso-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0 0; border-top: 1px solid rgba(0, 47, 108, 0.12); }
+.aviso-item > i { margin-top: 3px; color: var(--ande-blue); }
+.aviso-item.urgente > i { color: var(--danger); }
+.aviso-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text-main); }
+.aviso-texto strong { font-size: 14px; }
+.aviso-texto small { color: var(--text-muted); }
+.aviso-item .icon-action { flex-shrink: 0; }
+.avisos-mas { font-size: 13px; font-weight: 600; color: var(--ande-blue); }
+
 /* Por visitar: misma tarjeta que los reclamos, con el equipo y la distancia arriba */
 #lista-por-visitar { padding-top: 12px; }
 #lista-por-visitar > .popup-nota { margin: 0; }

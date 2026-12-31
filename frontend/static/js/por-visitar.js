@@ -9,15 +9,15 @@
  * Ordenado por distancia con el GPS; sin GPS, por urgencia. Todo sale de lo que
  * el celular ya tiene guardado (mapa y reclamos): funciona sin señal.
  */
-import { estado } from './estado.js?v=146';
-import { abrirPanel, cerrarMenu, esEscritorio, marcarNav, menuAbierto, registrarAcciones } from './ui.js?v=146';
+import { estado } from './estado.js?v=147';
+import { abrirPanel, cerrarMenu, esEscritorio, marcarNav, menuAbierto, registrarAcciones } from './ui.js?v=147';
 import {
     calcularDistanciaMetros, diasParaInspeccion, escapeHtml, nombreSubestacion, textoDistancia,
-} from './util.js?v=146';
-import { cerrarTarjetaEquipo, pedirPosicion } from './mapa.js?v=146';
-import { abrirFormularioVerificacion } from './verificacion-etc.js?v=146';
-import { abrirFormularioRegulador } from './verificacion-regulador.js?v=146';
-import { abrirReclamos } from './reclamos.js?v=146';
+} from './util.js?v=147';
+import { cerrarTarjetaEquipo, pedirPosicion } from './mapa.js?v=147';
+import { abrirFormularioVerificacion } from './verificacion-etc.js?v=147';
+import { abrirFormularioRegulador } from './verificacion-regulador.js?v=147';
+import { abrirReclamos } from './reclamos.js?v=147';
 
 const DIAS_AVISO = 15;        // también los que vencen en las próximas dos semanas
 const RADIO_ETC_KM = 30;      // ETC cercanos (y reguladores, si el usuario opera todo el departamento)

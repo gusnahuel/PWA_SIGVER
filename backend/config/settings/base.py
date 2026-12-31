@@ -207,6 +207,20 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 SESSION_COOKIE_SAMESITE = 'Lax'
 
 # ==========================================
+# AVISOS AL SUPERVISOR POR CORREO (apps/operaciones/avisos.py)
+# Apagado por defecto: los avisos igual se ven en el admin y en la app.
+# ==========================================
+SIGVER_AVISOS_CORREO = config('SIGVER_AVISOS_CORREO', default=False, cast=bool)
+SIGVER_URL_PUBLICA = config('SIGVER_URL_PUBLICA', default='')   # para el enlace del correo
+EMAIL_HOST = config('EMAIL_HOST', default='localhost')
+EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
+EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
+EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
+EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
+EMAIL_TIMEOUT = 10
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='SIGVER <sigver@localhost>')
+
+# ==========================================
 # DEFAULT AUTO FIELD
 # ==========================================
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
@@ -290,6 +304,7 @@ JAZZMIN_SETTINGS = {
     ],
     "order_with_respect_to": [
         "operaciones",
+        "operaciones.Aviso",
         "operaciones.Reclamo",
         "operaciones.Verificacion",
         "operaciones.VerificacionETC",
@@ -342,6 +357,7 @@ JAZZMIN_SETTINGS = {
         "inventario.EquipoETC": "fas fa-broadcast-tower",
         "inventario.Componente": "fas fa-microchip",
         "inventario.Personal": "fas fa-id-badge",
+        "operaciones.Aviso": "fas fa-bell",
         "operaciones.Reclamo": "fas fa-exclamation-triangle",
         "operaciones.Verificacion": "fas fa-clipboard-check",
         "operaciones.VerificacionETC": "fas fa-clipboard-list",

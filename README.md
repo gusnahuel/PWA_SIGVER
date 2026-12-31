@@ -224,6 +224,25 @@ docker compose start web
 docker compose cp backups/fotos/. web:/app/media/     # fotos: agrega las que falten
 ```
 
+### Avisos al supervisor
+
+Los supervisores reciben un aviso cuando una verificación reporta una falla nueva,
+cuando la falla vuelve a aparecer (con más prioridad o mientras el trabajo espera
+validación), cuando un técnico envía un trabajo a validar y cuando un reclamo se
+pasa del plazo. Los ven en el inicio del admin (y en **Operación › Avisos**) y en la
+app, arriba de la lista de reclamos. Les llegan a los supervisores de la agencia del
+reclamo y a los que ven todo el departamento; nunca a quien hizo el cambio.
+
+**Por correo (opcional):** completar en `.env` `SIGVER_AVISOS_CORREO=True`, el
+servidor de correo (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`,
+`EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`) y `SIGVER_URL_PUBLICA` (para el
+enlace al reclamo), y cargar el correo de cada supervisor en su usuario. Para que
+el aviso de los vencidos salga aunque nadie entre al sistema, agregar al crontab:
+
+```
+0 * * * * cd /ruta/a/PWA_SIGVER && docker compose exec -T web python manage.py revisar_avisos
+```
+
 ### Registro de errores
 
 `backend/logs/errores.log` guarda, con fecha, usuario y dirección del pedido:

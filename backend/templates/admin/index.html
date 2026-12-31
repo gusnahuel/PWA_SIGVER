@@ -27,6 +27,36 @@
     </section>
     {% endif %}
 
+    {% if panel.avisos %}
+    <section class="sg-seccion sg-tarjeta sg-avisos">
+        <header class="sg-tarjeta-cabecera">
+            <h2 class="sg-titulo-seccion"><i class="fas fa-bell"></i> Avisos sin leer · {{ panel.avisos_total }}</h2>
+            <span class="sg-acciones-avisos">
+                <a href="{% url 'admin:operaciones_aviso_changelist' %}?leido__isempty=1" class="sg-link">Ver todos</a>
+                <form method="post" action="{% url 'admin:operaciones_aviso_leer_todos' %}">
+                    {% csrf_token %}<button type="submit" class="sg-link sg-boton-link">Marcar todos como leídos</button>
+                </form>
+            </span>
+        </header>
+        <ul class="sg-lista">
+            {% for a in panel.avisos %}
+            <li>
+                <a href="{{ a.url }}" class="sg-fila">
+                    <span class="sg-accion {% if a.urgente %}sg-accion-baja{% else %}sg-accion-cambio{% endif %}">
+                        <i class="fas {% if a.urgente %}fa-exclamation-circle{% else %}fa-bell{% endif %}"></i>
+                    </span>
+                    <span class="sg-fila-principal">
+                        <strong>{{ a.titulo }}</strong>
+                        <small>{{ a.detalle|linebreaksbr }}</small>
+                        <small>{{ a.cuando }}</small>
+                    </span>
+                </a>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
     <div class="sg-columnas">
         {% if panel.verificaciones %}
         <section class="sg-seccion sg-tarjeta">

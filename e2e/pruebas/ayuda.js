@@ -31,8 +31,10 @@ async function ingresar(pagina, usuario) {
     await pagina.fill('#login-password', CLAVE);
     await pagina.click('#btn-login');
     await expect(pagina.locator('#login-screen')).toBeHidden({ timeout: 15_000 });
-    // El mapa y los catálogos se cargan después del ingreso
-    await expect.poll(() => pagina.evaluate(() => localStorage.getItem('sigver_fallas'))).not.toBeNull();
+    // El mapa y los catálogos se cargan después del ingreso. La app se recarga
+    // al ingresar: si la lectura cae justo en la recarga, se vuelve a intentar.
+    await expect.poll(() => pagina.evaluate(() => localStorage.getItem('sigver_fallas')).catch(() => null))
+        .not.toBeNull();
 }
 
 // Como el técnico: buscar el equipo, abrir su tarjeta y tocar «Verificar»

@@ -2,7 +2,7 @@
  * SIGVER - Piezas de interfaz compartidas: notificaciones, paneles, menú,
  * contadores, botones segmentados y el registro de acciones de los botones.
  */
-import { escapeHtml } from './util.js?v=146';
+import { escapeHtml } from './util.js?v=147';
 
 // ==========================================
 // Acciones: data-accion="nombre" en el HTML en lugar de onclick="..."

@@ -940,3 +940,37 @@ class HistorialReclamo(models.Model):
 
     def __str__(self):
         return f"{self.reclamo.id_reclamo} · {self.fecha:%d/%m/%Y %H:%M} · {self.usuario_nombre}"
+
+
+class Aviso(models.Model):
+    """
+    Aviso para un supervisor: algo de un reclamo que pide su atención
+    (lo arma apps/operaciones/avisos.py). Uno por destinatario.
+    """
+    TIPOS = [
+        ('FALLA_NUEVA', 'Falla nueva'),
+        ('FALLA_REPETIDA', 'La falla volvió a aparecer'),
+        ('PARA_VALIDAR', 'Trabajo para validar'),
+        ('VENCIDO', 'Reclamo vencido'),
+    ]
+    id = models.BigAutoField(primary_key=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='avisos')
+    tipo = models.CharField(max_length=20, choices=TIPOS)
+    urgente = models.BooleanField(default=False, help_text='Prioridad crítica o alta, o plazo vencido')
+    reclamo = models.ForeignKey('Reclamo', on_delete=models.CASCADE, related_name='avisos')
+    titulo = models.CharField(max_length=200)
+    detalle = models.TextField(blank=True)
+    # El mismo hecho no se avisa dos veces a la misma persona (p. ej., el vencimiento)
+    clave = models.CharField(max_length=120)
+    creado = models.DateTimeField(default=timezone.now, db_index=True)
+    leido = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Aviso'
+        verbose_name_plural = 'Avisos'
+        ordering = ('-creado',)
+        constraints = [models.UniqueConstraint(fields=('usuario', 'clave'), name='aviso_unico_por_usuario')]
+        indexes = [models.Index(fields=('usuario', 'leido'))]
+
+    def __str__(self):
+        return self.titulo

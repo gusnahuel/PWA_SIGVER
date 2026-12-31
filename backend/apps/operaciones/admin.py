@@ -9,6 +9,7 @@ from django.utils.formats import date_format
 from django.core.exceptions import PermissionDenied
 from django.template.response import TemplateResponse
 from django.urls import path
+from django.shortcuts import get_object_or_404, redirect
 from django.utils.html import format_html, format_html_join
 from django.urls import reverse
 from django.utils import timezone
@@ -18,13 +19,13 @@ from apps.usuarios.permisos import (
     InmutableSalvoAdminEAM, agencias_del_usuario, filtrar_reclamos_por_rol, filtrar_verificaciones_por_rol,
 )
 
-from . import geo, indicadores, indicadores_inspeccion, reclamos
+from . import avisos, geo, indicadores, indicadores_inspeccion, reclamos
 from .excel import ExportarExcelMixin, respuesta_xlsx
 from .models import (
     TipoFallaETC, Verificacion, VerificacionETC,
     PuntoInspeccionTermografia, MedicionTermografia,
     EnsayoPAT, LecturaPAT, LecturaUnidad, Reclamo, HistorialReclamo,
-    ItemInspeccion, PlanInspeccion, RespuestaInspeccion,
+    ItemInspeccion, PlanInspeccion, RespuestaInspeccion, Aviso,
 )
 
 
@@ -870,3 +871,73 @@ class ReclamoAdmin(ExportarExcelMixin, admin.ModelAdmin):
         for error in errores:
             self.message_user(request, error, messages.ERROR)
 
+
+
+@admin.register(Aviso)
+class AvisoAdmin(admin.ModelAdmin):
+    """Los avisos de cada supervisor: solo los propios, sin cargar ni editar."""
+    list_display = ('marca', 'titulo', 'equipo', 'creado', 'leido')
+    list_display_links = None
+    list_filter = (('leido', admin.EmptyFieldListFilter), 'tipo', 'urgente')
+    search_fields = ('titulo', 'detalle', 'reclamo__id_reclamo')
+    actions = ('marcar_leidos',)
+    list_per_page = 50
+
+    def _puede(self, request):
+        return request.user.is_active and request.user.is_staff and request.user.es_supervisor
+
+    def has_module_permission(self, request):
+        return self._puede(request)
+
+    def has_view_permission(self, request, obj=None):
+        return self._puede(request) and (obj is None or obj.usuario_id == request.user.pk)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_queryset(self, request):
+        avisos.revisar_vencidos()
+        return (super().get_queryset(request).filter(usuario=request.user)
+                .select_related('reclamo__equipo_etc', 'reclamo__componente__sitio'))
+
+    @admin.display(description='')
+    def marca(self, obj):
+        icono = 'fa-exclamation-circle sg-aviso-urgente' if obj.urgente else 'fa-bell'
+        return format_html('<i class="fas {}" title="{}"></i>', icono, obj.get_tipo_display())
+
+    @admin.display(description='Equipo')
+    def equipo(self, obj):
+        return format_html('<a href="{}">{}</a>',
+                           reverse('admin:operaciones_aviso_abrir', args=[obj.pk]), avisos.nombre_equipo(obj.reclamo))
+
+    @admin.action(description='Marcar como leídos')
+    def marcar_leidos(self, request, queryset):
+        n = queryset.filter(leido__isnull=True).update(leido=timezone.now())
+        self.message_user(request, f'{n} aviso(s) marcados como leídos.', messages.SUCCESS)
+
+    def get_urls(self):
+        propias = [
+            path('<int:pk>/abrir/', self.admin_site.admin_view(self.abrir), name='operaciones_aviso_abrir'),
+            path('leer-todos/', self.admin_site.admin_view(self.leer_todos), name='operaciones_aviso_leer_todos'),
+        ]
+        return propias + super().get_urls()
+
+    def abrir(self, request, pk):
+        """Marca el aviso como leído y lleva al reclamo."""
+        aviso = get_object_or_404(Aviso, pk=pk, usuario=request.user)
+        if aviso.leido is None:
+            aviso.leido = timezone.now()
+            aviso.save(update_fields=['leido'])
+        return redirect('admin:operaciones_reclamo_change', aviso.reclamo_id)
+
+    def leer_todos(self, request):
+        if request.method != 'POST':
+            raise PermissionDenied
+        request.user.avisos.filter(leido__isnull=True).update(leido=timezone.now())
+        return redirect('admin:index')

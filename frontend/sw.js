@@ -2,7 +2,7 @@
  * SIGVER - Service Worker
  * Estrategias de cacheo diferenciadas para PWA offline-first.
  */
-const CACHE_NAME = 'sigver-v146';
+const CACHE_NAME = 'sigver-v147';
 const TILE_CACHE = 'sigver-tiles-v102'; // no cambiar: borraría los mapas offline
 
 // Recursos que se cachean al instalar (app shell): con esto la app arranca
@@ -11,30 +11,31 @@ const APP_SHELL = [
     '/',
     // Con ?v=: nginx sirve /static/ como "immutable", hay que cambiar la URL en cada versión
     // (lo hace scripts/version.sh)
-    '/static/css/tokens.css?v=146',
-    '/static/css/style.css?v=146',
-    '/static/js/app.js?v=146',
-    '/static/js/db.js?v=146',
+    '/static/css/tokens.css?v=147',
+    '/static/css/style.css?v=147',
+    '/static/js/app.js?v=147',
+    '/static/js/db.js?v=147',
     // Módulos que importa app.js: si falta uno, la app no arranca sin conexión
-    '/static/js/estado.js?v=146',
-    '/static/js/util.js?v=146',
-    '/static/js/api.js?v=146',
-    '/static/js/ui.js?v=146',
-    '/static/js/sesion.js?v=146',
-    '/static/js/mapa.js?v=146',
-    '/static/js/busqueda.js?v=146',
-    '/static/js/gps.js?v=146',
-    '/static/js/verificacion-etc.js?v=146',
-    '/static/js/verificacion-regulador.js?v=146',
-    '/static/js/mediciones.js?v=146',
-    '/static/js/elementos.js?v=146',
-    '/static/js/lecturas.js?v=146',
-    '/static/js/inspeccion.js?v=146',
-    '/static/js/reclamos.js?v=146',
-    '/static/js/por-visitar.js?v=146',
-    '/static/js/alta-equipo.js?v=146',
-    '/static/js/sync.js?v=146',
-    '/static/js/actualizaciones.js?v=146',
+    '/static/js/estado.js?v=147',
+    '/static/js/util.js?v=147',
+    '/static/js/api.js?v=147',
+    '/static/js/ui.js?v=147',
+    '/static/js/sesion.js?v=147',
+    '/static/js/mapa.js?v=147',
+    '/static/js/busqueda.js?v=147',
+    '/static/js/gps.js?v=147',
+    '/static/js/verificacion-etc.js?v=147',
+    '/static/js/verificacion-regulador.js?v=147',
+    '/static/js/mediciones.js?v=147',
+    '/static/js/elementos.js?v=147',
+    '/static/js/lecturas.js?v=147',
+    '/static/js/inspeccion.js?v=147',
+    '/static/js/reclamos.js?v=147',
+    '/static/js/por-visitar.js?v=147',
+    '/static/js/avisos.js?v=147',
+    '/static/js/alta-equipo.js?v=147',
+    '/static/js/sync.js?v=147',
+    '/static/js/actualizaciones.js?v=147',
     '/manifest.json',
     '/static/icons/icon.svg?v=4',
     // Librerías propias (antes venían de CDNs y no estaban garantizadas offline)

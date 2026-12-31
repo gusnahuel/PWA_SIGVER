@@ -22,11 +22,11 @@ from apps.inventario.models import (
     Sitio,
 )
 from apps.usuarios.models import Usuario
-from . import reclamos
+from . import avisos, reclamos
 from .models import (
     EnsayoPAT, ItemInspeccion, LecturaPAT, LecturaUnidad, MedicionTermografia, PlanInspeccion,
     PuntoInspeccionTermografia,
-    Reclamo, RespuestaInspeccion, TipoFallaETC, Verificacion, VerificacionETC, nivel_termografico,
+    Aviso, Reclamo, RespuestaInspeccion, TipoFallaETC, Verificacion, VerificacionETC, nivel_termografico,
 )
 
 
@@ -327,8 +327,8 @@ class ReclamoListaDeLaAppTests(BaseSigverTest):
         self.assertIsNone(primera.data['next'])
 
 
-class ReclamoValidacionTests(BaseSigverTest):
-    """Flujo: el técnico envía el trabajo a validación con foto; el supervisor cierra en el admin."""
+class ConEvidenciaTests(BaseSigverTest):
+    """Base: un reclamo en proceso y cómo enviarlo a validación con la foto (fotos en una carpeta temporal)."""
     url = '/api/operaciones/reclamos/'
 
     @classmethod
@@ -361,6 +361,10 @@ class ReclamoValidacionTests(BaseSigverTest):
         datos.update(extra)
         datos = {k: v for k, v in datos.items() if v is not None}
         return self.cliente(user or self.tecnico).patch(self.detalle, datos, format='multipart')
+
+
+class ReclamoValidacionTests(ConEvidenciaTests):
+    """Flujo: el técnico envía el trabajo a validación con foto; el supervisor cierra en el admin."""
 
     def test_tecnico_envia_a_validacion_con_foto(self):
         res = self.enviar_a_validacion()
@@ -2187,3 +2191,101 @@ class PorVisitarDatosTests(BaseSigverTest):
         res = self.cliente(self.tecnico).get('/api/inventario/sitios/')
         sitios = res.data['features'] if 'features' in res.data else res.data['results']['features']
         self.assertEqual(str(sitios[0]['properties']['agencia_id']), str(self.agencia.id))
+
+
+@override_settings(SIGVER_AVISOS_CORREO=True, SIGVER_URL_PUBLICA='https://sigver.test')
+class AvisosSupervisorTests(ConEvidenciaTests):
+    """Avisos al supervisor: qué se avisa, a quién, y que no se repiten."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.supervisor.email = 'super@ande.test'
+        cls.supervisor.save()
+        cls.sup_otra = Usuario.objects.create_user('sup_otra', password='x', rol='supervisor_zona',
+                                                   email='otra@ande.test')
+        cls.sup_otra.agencias_asignadas.add(cls.otra_agencia)
+        cls.jefe = Usuario.objects.create_user('jefe', password='x', rol='admin_eam')   # todo el departamento
+
+    def avisados(self, tipo):
+        return set(Aviso.objects.filter(tipo=tipo).values_list('usuario__username', flat=True))
+
+    def test_falla_nueva_avisa_a_los_supervisores_de_la_agencia(self):
+        from django.core import mail
+        datos = self.datos_regulador(requiere_reclamo='true', prioridad='CRITICA', observaciones='Fuga de aceite')
+        with self.captureOnCommitCallbacks(execute=True):
+            res = self.cliente(self.tecnico).post('/api/operaciones/verificaciones/', datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(self.avisados('FALLA_NUEVA'), {'super', 'jefe'})   # no el de otra agencia
+        aviso = Aviso.objects.get(usuario=self.supervisor)
+        self.assertTrue(aviso.urgente)
+        self.assertEqual(aviso.titulo, 'Falla nueva en regulador SIT-TST-1 (prioridad crítica)')
+        self.assertIn('Técnico Uno', aviso.detalle)
+        self.assertIn('Fuga de aceite', aviso.detalle)
+        # Correo solo a quien tiene dirección, con el enlace al reclamo
+        self.assertEqual([m.to for m in mail.outbox], [['super@ande.test']])
+        self.assertTrue(mail.outbox[0].subject.startswith('[SIGVER] URGENTE: Falla nueva'))
+        self.assertIn(f'https://sigver.test/admin/operaciones/reclamo/{aviso.reclamo_id}/change/', mail.outbox[0].body)
+
+    def test_falla_repetida_solo_si_sube_la_prioridad(self):
+        url = '/api/operaciones/verificaciones/'
+        c = self.cliente(self.tecnico)
+        c.post(url, self.datos_regulador(requiere_reclamo='true', prioridad='MEDIA'), format='multipart')
+        c.post(url, self.datos_regulador(requiere_reclamo='true', prioridad='BAJA'), format='multipart')
+        self.assertEqual(self.avisados('FALLA_REPETIDA'), set())
+        c.post(url, self.datos_regulador(requiere_reclamo='true', prioridad='ALTA'), format='multipart')
+        aviso = Aviso.objects.get(tipo='FALLA_REPETIDA', usuario=self.supervisor)
+        self.assertIn('La prioridad subió a alta', aviso.detalle)
+
+    def test_para_validar_y_se_da_por_leido_al_validar(self):
+        self.reclamo.agencia_responsable = self.otra_agencia
+        self.reclamo.save()
+        self.enviar_a_validacion()
+        self.assertEqual(self.avisados('PARA_VALIDAR'), {'sup_otra', 'jefe'})
+        # Valida uno: el aviso del otro ya no pide nada; el que validó no recibe aviso
+        res = self.cliente(self.jefe).patch(self.detalle, {'estado': 'CERRADO'}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertFalse(Aviso.objects.filter(leido__isnull=True).exists())
+
+    def test_vencidos_una_vez_por_plazo(self):
+        Reclamo.objects.filter(pk=self.reclamo.pk).update(fecha_limite=timezone.now() - timedelta(hours=2))
+        self.assertEqual(avisos.revisar_vencidos(forzar=True), 2)   # super y jefe
+        self.assertEqual(avisos.revisar_vencidos(forzar=True), 0)
+        aviso = Aviso.objects.get(tipo='VENCIDO', usuario=self.supervisor)
+        self.assertTrue(aviso.urgente)
+        self.assertIn('Técnico Uno', aviso.detalle)
+        # Un plazo nuevo que también vence: se vuelve a avisar
+        Reclamo.objects.filter(pk=self.reclamo.pk).update(fecha_limite=timezone.now() - timedelta(minutes=5))
+        self.assertEqual(avisos.revisar_vencidos(forzar=True), 2)
+
+    def test_api_de_la_app(self):
+        Reclamo.objects.filter(pk=self.reclamo.pk).update(fecha_limite=timezone.now() - timedelta(hours=2))
+        avisos.revisar_vencidos(forzar=True)
+        c = self.cliente(self.supervisor)
+        datos = c.get('/api/operaciones/avisos/').data
+        self.assertEqual(datos['no_leidos'], 1)
+        self.assertEqual(datos['avisos'][0]['equipo'], 'REC-VAL')
+        # Nadie marca los avisos de otro
+        ajeno = Aviso.objects.get(usuario=self.jefe).id
+        self.assertEqual(c.post('/api/operaciones/avisos/leer/', {'ids': [ajeno]}, format='json').data['leidos'], 0)
+        self.assertEqual(c.post('/api/operaciones/avisos/leer/', {'todos': True}, format='json').data['leidos'], 1)
+        self.assertEqual(c.get('/api/operaciones/avisos/').data['no_leidos'], 0)
+        # El técnico no recibe avisos de supervisor
+        self.assertEqual(self.cliente(self.tecnico).get('/api/operaciones/avisos/').data['no_leidos'], 0)
+
+    def test_admin_inicio_y_abrir_el_aviso(self):
+        Reclamo.objects.filter(pk=self.reclamo.pk).update(fecha_limite=timezone.now() - timedelta(hours=2))
+        self.supervisor.is_staff = True
+        self.supervisor.save()
+        self.client.force_login(self.supervisor)
+        res = self.client.get('/admin/')
+        self.assertContains(res, 'Avisos sin leer · 1')
+        self.assertContains(res, 'Reclamo vencido: REC-VAL')
+        aviso = Aviso.objects.get(usuario=self.supervisor)
+        self.assertEqual(self.client.get('/admin/operaciones/aviso/').status_code, 200)
+        res = self.client.get(f'/admin/operaciones/aviso/{aviso.pk}/abrir/')
+        self.assertRedirects(res, f'/admin/operaciones/reclamo/{self.reclamo.pk}/change/', fetch_redirect_response=False)
+        aviso.refresh_from_db()
+        self.assertIsNotNone(aviso.leido)
+        ajeno = Aviso.objects.get(usuario=self.jefe)
+        self.assertEqual(self.client.get(f'/admin/operaciones/aviso/{ajeno.pk}/abrir/').status_code, 404)

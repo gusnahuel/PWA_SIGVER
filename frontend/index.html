@@ -16,8 +16,8 @@
     <link rel="preload" href="/static/vendor/inter-5.2.5/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
     <!-- Nuestro CSS: variables compartidas con el admin + estilos de la app -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=146">
-    <link rel="stylesheet" href="/static/css/style.css?v=146">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=147">
+    <link rel="stylesheet" href="/static/css/style.css?v=147">
 
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#002f6c">
@@ -1349,6 +1349,8 @@
             <button type="button" class="btn-round" data-accion="recargar-reclamos" aria-label="Actualizar"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
             <button type="button" class="btn-close solo-escritorio" id="btn-close-reclamos" aria-label="Cerrar"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
+        <!-- Avisos al supervisor (avisos.js): fallas nuevas, trabajos para validar, vencidos -->
+        <div id="avisos-supervisor" hidden></div>
         <div class="tabs-reclamos" role="tablist" aria-label="Filtrar por estado">
             <button type="button" class="tab activo" data-tab="abiertos" role="tab">Abiertos</button>
             <button type="button" class="tab" data-tab="proceso" role="tab">En proceso</button>
@@ -1472,6 +1474,6 @@
     <script src="/static/vendor/leaflet-1.9.4/leaflet.js"></script>
     <script src="/static/vendor/markercluster-1.5.3/leaflet.markercluster.js"></script>
     <!-- Nuestro JS -->
-    <script type="module" src="/static/js/app.js?v=146"></script>
+    <script type="module" src="/static/js/app.js?v=147"></script>
 </body>
 </html>

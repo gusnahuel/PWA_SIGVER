@@ -554,3 +554,13 @@ path.sg-grafico-linea { fill: none; }
 .sg-medidores-anchos .sg-medidor { grid-template-columns: 100px 1fr 170px; }
 /* Un bloque de dos columnas no queda pegado a la tarjeta que sigue */
 .sg-indicadores .sg-columnas { margin-bottom: 18px; }
+
+/* Avisos al supervisor (inicio y lista de avisos) */
+.sg-avisos { margin-bottom: 18px; }
+.sg-acciones-avisos { display: flex; align-items: center; gap: 14px; }
+.sg-acciones-avisos form { margin: 0; }
+.sg-boton-link { background: none; border: 0; padding: 0; color: var(--primary, #007bff); cursor: pointer; }
+.sg-boton-link:hover { text-decoration: underline; }
+.sg-avisos .sg-fila-principal small + small { margin-top: 2px; }
+.sg-aviso-urgente { color: #c0392b; }
+[data-bs-theme=dark] .sg-aviso-urgente { color: #f1948a; }

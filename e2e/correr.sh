@@ -19,6 +19,9 @@ rm -rf "$D"; mkdir -p "$D"/{estaticos,fotos,nginx,tmp}
 
 export DJANGO_SETTINGS_MODULE=config.settings.e2e
 export SIGVER_E2E_ESTATICOS="$D/estaticos" SIGVER_E2E_FOTOS="$D/fotos"
+# Caché propia: la base arranca de cero en cada corrida y la caché también
+# (límites de ingreso, última revisión de los reclamos vencidos)
+export DJANGO_CACHE_DIR="$D/cache"
 export DJANGO_SECRET_KEY="${DJANGO_SECRET_KEY:-e2e-clave-solo-para-pruebas-0123456789abcdef}"
 
 cd "$REPO/backend"

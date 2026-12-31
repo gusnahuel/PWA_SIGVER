@@ -26,7 +26,7 @@ from django.utils import timezone
 
 from apps.inventario.models import Componente, EquipoETC, Sitio
 from apps.usuarios.permisos import agencias_del_usuario
-from . import estado_red, geo
+from . import avisos, estado_red, geo
 from .models import HistorialReclamo, Reclamo
 
 ESTADOS_ACTIVOS = ('ABIERTO', 'ASIGNADO', 'EN_PROCESO')
@@ -404,6 +404,8 @@ def actualizar(reclamo, usuario, cambios, comentario='', nota=''):
         detalle='\n'.join(linea for linea in detalle if linea),
         comentario=plan.comentario,
     )
+    if cambio_estado:
+        avisos.cambio_de_estado(actual, plan.estado_anterior, plan.estado_nuevo, usuario)
     return actual
 
 
@@ -518,7 +520,8 @@ def registrar_falla(usuario, verificacion):
     if existente is not None:
         lineas = [f'La verificación {verificacion.id_verificacion} volvió a reportar la falla '
                   f'(no se creó un reclamo duplicado).']
-        if ORDEN_PRIORIDAD[prioridad] > ORDEN_PRIORIDAD.get(existente.prioridad or 'MEDIA', 2):
+        subio_prioridad = ORDEN_PRIORIDAD[prioridad] > ORDEN_PRIORIDAD.get(existente.prioridad or 'MEDIA', 2)
+        if subio_prioridad:
             lineas.append(f'Prioridad: {existente.get_prioridad_display() or "—"} → {nombres_prioridad[prioridad]}')
             existente.prioridad = prioridad
             existente.fecha_limite = calcular_fecha_limite(existente.fecha_reclamo, prioridad)
@@ -527,6 +530,7 @@ def registrar_falla(usuario, verificacion):
             lineas.append('Atención: el trabajo espera validación y la falla sigue presente.')
         registrar(existente, usuario, detalle='\n'.join(lineas),
                   comentario=f'Obs. de campo: {verificacion.observaciones}' if verificacion.observaciones else '')
+        avisos.falla_repetida(existente, verificacion, usuario, subio_prioridad)
         return existente, False
 
     agencia = agencia_equipo or verificacion.agencia_responsable
@@ -547,4 +551,5 @@ def registrar_falla(usuario, verificacion):
         agencia_responsable=agencia,
         **origen,
     )
+    avisos.falla_nueva(reclamo, verificacion, usuario)
     return reclamo, True

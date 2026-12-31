@@ -2,12 +2,16 @@
 Datos del inicio del admin: bandejas de trabajo del supervisor y lo último que llegó del campo.
 No son indicadores (esos están en «Indicadores de reclamos»): son tareas pendientes, cada una con su enlace.
 """
+from datetime import timedelta
+
 from django import template
 from django.urls import reverse
+from django.utils import timezone
+from django.utils.timesince import timesince
 
 from apps.usuarios.permisos import filtrar_reclamos_por_rol, filtrar_verificaciones_por_rol
 
-from .. import indicadores
+from .. import avisos, indicadores
 from ..admin import filtrar_bandeja
 from ..models import Reclamo, Verificacion, VerificacionETC
 
@@ -61,6 +65,15 @@ def panel_supervisor(context):
                 'url': reverse('admin:operaciones_verificacionetc_change', args=[v.pk]),
             })
     datos['verificaciones'] = sorted(recientes, key=lambda r: r['fecha'], reverse=True)[:6]
+
+    if user.es_supervisor:
+        pendientes = avisos.no_leidos(user).select_related('reclamo__equipo_etc', 'reclamo__componente__sitio')
+        datos['avisos'] = [{
+            'titulo': a.titulo, 'detalle': a.detalle, 'urgente': a.urgente,
+            'cuando': 'Recién' if timezone.now() - a.creado < timedelta(minutes=1) else f'Hace {timesince(a.creado)}',
+            'url': reverse('admin:operaciones_aviso_abrir', args=[a.pk]),
+        } for a in pendientes[:6]]
+        datos['avisos_total'] = pendientes.count()
     return datos
 
 

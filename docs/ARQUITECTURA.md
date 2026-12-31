@@ -417,3 +417,35 @@ cambiar la batería, rangos de compensación (±24 V) y de factor de potencia.
 - La distancia es en línea recta, no por camino.
 - Un celular con el mapa guardado por una versión anterior no conoce la agencia de
   los reguladores: no los muestra hasta que el mapa se actualice con señal.
+
+### ADR-026: Avisos al supervisor
+**Decisión:**
+- Los avisos se arman en el servidor (`apps/operaciones/avisos.py`), a partir del
+  ciclo de vida del reclamo, que es donde termina todo lo que pide atención:
+  - **falla nueva:** una verificación abrió un reclamo;
+  - **la falla volvió a aparecer:** otra verificación la reportó con mayor
+    prioridad, o mientras el trabajo esperaba validación;
+  - **trabajo para validar:** el técnico envió la evidencia;
+  - **reclamo vencido:** pasó su plazo sin terminarse.
+  Son urgentes los de prioridad crítica o alta y los vencidos.
+- Un aviso por destinatario (modelo `Aviso`), con una clave para no repetir el
+  mismo hecho. Les llega a los supervisores y administradores de la agencia del
+  reclamo y a los que ven todo el departamento. Un reclamo sin agencia les llega a
+  todos, como la bandeja de entrada. Nunca le llega a quien hizo el cambio.
+- Cuando otro supervisor valida, devuelve o rechaza el trabajo, el aviso de los
+  demás se da por leído: ya no pide nada.
+- Los vencidos no dependen de un evento: se revisan cuando alguien mira los avisos
+  (como mucho cada 5 minutos) y con `manage.py revisar_avisos` (cron), una vez por
+  plazo.
+- Dónde se ven: en el inicio del admin (abrir un aviso lo marca como leído y lleva
+  al reclamo), en **Operación › Avisos**, y en la app arriba de la lista de reclamos,
+  revisados junto con los reclamos (al abrir, al volver y cada 5 minutos).
+- El correo es opcional y está apagado por defecto. Sale después de guardar, uno
+  por destinatario, y si falla no frena nada: el aviso ya quedó en el sistema.
+
+**Límites:**
+- No hay notificaciones push: en el celular, el aviso aparece cuando la app está
+  abierta. Para tenerlas habría que agregar Web Push (claves VAPID y un servicio
+  que las envíe).
+- Los avisos son para supervisores. El técnico ya recibe los reclamos nuevos
+  asignados con el aviso de la app.

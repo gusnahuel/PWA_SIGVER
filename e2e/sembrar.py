@@ -1,4 +1,7 @@
-"""Datos de las pruebas en el navegador: un sitio con su regulador, un ETC con un reclamo y dos usuarios."""
+"""Datos de las pruebas en el navegador: un sitio con su regulador, un ETC con un reclamo y dos usuarios.
+
+Además, un reclamo vencido sin técnico (sin equipo, para no tocar el mapa): el aviso para el supervisor.
+"""
 from datetime import timedelta
 
 from django.contrib.gis.geos import Point
@@ -29,3 +32,6 @@ Reclamo.objects.create(id_reclamo='REC-E2E', equipo_etc=etc, descripcion='No res
                        responsable_asignado=personal, fecha_limite=timezone.now() + timedelta(days=2))
 supervisor = Usuario.objects.create_user('sup_e2e', password=CLAVE, rol='supervisor_zona')
 supervisor.agencias_asignadas.add(agencia)
+Reclamo.objects.create(id_reclamo='REC-E2E-VENCIDO', descripcion='Poste inclinado', prioridad='MEDIA',
+                       estado='ABIERTO', agencia_responsable=agencia,
+                       fecha_limite=timezone.now() - timedelta(days=1))

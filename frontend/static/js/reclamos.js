@@ -4,17 +4,18 @@
  * Sin señal, la evidencia (foto, GPS, observaciones) se guarda en la cola del
  * celular y se envía sola, igual que las verificaciones.
  */
-import { estado } from './estado.js?v=146';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=146';
-import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=146';
-import { guardarVerificacionOffline } from './db.js?v=146';
-import { actualizarContadorPendientes, obtenerPendientesPropios } from './sync.js?v=146';   // import circular: solo en funciones
+import { estado } from './estado.js?v=147';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=147';
+import { comprimirImagen, escapeHtml, generarUUID } from './util.js?v=147';
+import { guardarVerificacionOffline } from './db.js?v=147';
+import { actualizarContadorPendientes, obtenerPendientesPropios } from './sync.js?v=147';   // import circular: solo en funciones
 import {
     abrirModal, abrirPanel, cerrarMenu, cerrarModal, esEscritorio, marcarNav, menuAbierto, ponerBadge,
     registrarAcciones, showToast,
-} from './ui.js?v=146';
-import { esGestor } from './sesion.js?v=146';
-import { cerrarTarjetaEquipo } from './mapa.js?v=146';
+} from './ui.js?v=147';
+import { esGestor } from './sesion.js?v=147';
+import { revisarAvisos } from './avisos.js?v=147';
+import { cerrarTarjetaEquipo } from './mapa.js?v=147';
 
 const GRUPOS_RECLAMOS = {
     abiertos: ['ABIERTO', 'ASIGNADO'],
@@ -133,6 +134,7 @@ export async function revisarReclamosNuevos() {
         return;
     }
     ultimaRevision = Date.now();
+    revisarAvisos();   // los del supervisor (al técnico no le llegan)
     const anteriores = leerCacheReclamos();
     try {
         const reclamos = await traerReclamos();
@@ -561,7 +563,7 @@ document.getElementById('btn-enviar-validacion').addEventListener('click', async
 
 registrarAcciones({
     'abrir-reclamos': abrirReclamos,
-    'recargar-reclamos': () => cargarMisReclamos(),
+    'recargar-reclamos': () => { cargarMisReclamos(); revisarAvisos(); },
     'iniciar-reclamo': (el) => abrirModalEvidencia(el.dataset.id, 'iniciar'),
     'finalizar-reclamo': (el) => abrirModalEvidencia(el.dataset.id, 'finalizar'),
 });
