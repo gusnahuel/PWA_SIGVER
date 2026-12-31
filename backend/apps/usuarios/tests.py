@@ -107,6 +107,26 @@ class AdminSupervisorTests(TestCase):
         ma = admin_site._registry[Verificacion]
         self.assertTrue(ma.has_change_permission(self._request(self.admin_eam), self.verificacion))
 
+    def test_nadie_carga_ni_borra_verificaciones_desde_el_admin(self):
+        """Son evidencia del campo: nacen solo en el celular y no se borran."""
+        from apps.operaciones.models import EnsayoPAT, MedicionTermografia, VerificacionETC
+        superusuario = Usuario.objects.create_superuser('raiz', password='x')
+        for usuario in (self.admin_eam, superusuario):
+            req = self._request(usuario)
+            for modelo in (Verificacion, VerificacionETC, MedicionTermografia, EnsayoPAT):
+                ma = admin_site._registry[modelo]
+                self.assertFalse(ma.has_add_permission(req), (usuario, modelo))
+                self.assertFalse(ma.has_delete_permission(req), (usuario, modelo))
+            ma = admin_site._registry[Verificacion]
+            for inline in ma.get_inline_instances(req, self.verificacion):
+                self.assertFalse(inline.has_add_permission(req, self.verificacion), inline)
+                self.assertFalse(inline.has_delete_permission(req, self.verificacion), inline)
+        self.client.force_login(superusuario)
+        self.assertEqual(self.client.get(reverse('admin:operaciones_verificacion_add')).status_code, 403)
+        url_borrar = reverse('admin:operaciones_verificacion_delete', args=[self.verificacion.pk])
+        self.assertEqual(self.client.post(url_borrar, {'post': 'yes'}).status_code, 403)
+        self.assertTrue(Verificacion.objects.filter(pk=self.verificacion.pk).exists())
+
     def test_supervisor_no_reescribe_los_datos_de_origen_del_reclamo(self):
         ma = admin_site._registry[Reclamo]
         req = self._request(self.supervisor)

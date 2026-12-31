@@ -471,6 +471,12 @@ cambiar la batería, rangos de compensación (±24 V) y de factor de potencia.
   `FirmaElectronica` (migración 0024), el bloque del acta, el `FirmaAdminMixin` y la
   nota en los formularios de la app.
 
+- **Las verificaciones nacen solo en el celular.** Desde el admin nadie las carga ni
+  las borra, ni siquiera el administrador EAM o el superusuario: una cargada ahí se
+  saltearía el GPS, los controles de la app y la firma, y borrarla eliminaría
+  evidencia. Solo el administrador EAM las corrige, y el cambio se nota en la huella
+  y en el historial del admin (`InmutableSalvoAdminEAM`).
+
 **Límites:**
 - Es una firma electrónica, no una firma digital con certificado (Ley 4017/2010).
 - Quien tenga acceso directo a la base puede cambiar un dato y recalcular la

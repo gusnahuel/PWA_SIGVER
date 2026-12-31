@@ -144,17 +144,20 @@ def configurar_grupo_supervisores(**kwargs):
 class InmutableSalvoAdminEAM:
     """
     Mixin para ModelAdmin e inlines de registros de campo (verificaciones y sus
-    mediciones). Son la evidencia de lo que se hizo en el sitio: nadie los
-    modifica ni borra desde el admin, salvo admin_eam para corregir errores
-    (y esos cambios quedan en el historial del admin).
-    En la API ya no se pueden editar: solo se crean desde la PWA.
+    mediciones). Son la evidencia de lo que se hizo en el sitio:
+    - Solo nacen en el celular (con GPS, fotos y los controles de la app): nadie
+      los carga desde el admin, ni siquiera admin_eam o el superusuario.
+    - Nadie los borra: se borraría evidencia. Un error se corrige o se anota.
+    - Solo admin_eam los corrige. El cambio queda en el historial del admin y la
+      firma electrónica lo delata (la huella deja de coincidir).
+    En la API no se pueden editar: solo se crean desde la PWA.
     """
 
     def has_add_permission(self, request, *args):
-        return request.user.es_admin_eam and super().has_add_permission(request, *args)
+        return False
 
     def has_change_permission(self, request, obj=None):
         return request.user.es_admin_eam and super().has_change_permission(request, obj)
 
     def has_delete_permission(self, request, obj=None):
-        return request.user.es_admin_eam and super().has_delete_permission(request, obj)
+        return False
