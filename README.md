@@ -265,6 +265,7 @@ Ejemplo de línea:
 
 - `docs/ARQUITECTURA.md`: arquitectura, modelo de datos y decisiones de diseño con sus razones
 - `docs/INSTALACION.md`: instalación en un servidor, actualización y mantenimiento
+- `docs/manual/`: manual de usuario (guía del técnico y del supervisor, con capturas y PDF)
 - `DESIGN.md`: diseño visual (colores, tipografía, componentes)
 
 ## 🔐 Roles del sistema
