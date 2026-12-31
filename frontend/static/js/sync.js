@@ -2,14 +2,14 @@
  * SIGVER - Trabajo sin conexión: cola de verificaciones, altas de equipos y evidencias de reclamos (IndexedDB), contadores
  * de pendientes, estado de la conexión y sincronización automática.
  */
-import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=148';
-import { fetchConTimeout, describirErrorServidor } from './api.js?v=148';
-import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=148';
-import { estado } from './estado.js?v=148';
-import { agregarElementos, agregarEnsayosPat } from './util.js?v=148';
-import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=148';   // import circular: solo al enviar
-import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=148';   // import circular: solo al enviar
-import { haySesion } from './sesion.js?v=148';   // import circular: solo se usa al sincronizar
+import { guardarVerificacionOffline, obtenerPendientes, eliminarDeOutbox } from './db.js?v=149';
+import { fetchConTimeout, describirErrorServidor } from './api.js?v=149';
+import { ponerBadge, registrarAcciones, showToast } from './ui.js?v=149';
+import { estado } from './estado.js?v=149';
+import { agregarElementos, agregarEnsayosPat } from './util.js?v=149';
+import { armarEnvioAlta, avisarEquipoAgregado } from './alta-equipo.js?v=149';   // import circular: solo al enviar
+import { armarEnvioEvidencia, evidenciaYaAplicada } from './reclamos.js?v=149';   // import circular: solo al enviar
+import { haySesion } from './sesion.js?v=149';   // import circular: solo se usa al sincronizar
 
 let isSyncing = false;
 let cantidadPendientes = 0;

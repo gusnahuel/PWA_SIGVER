@@ -6,8 +6,8 @@
  * cada visita. La lista de unidades la avisa elementos.js con el evento
  * 'sigver:unidades' (incluye las agregadas en esta misma verificación).
  */
-import { escapeHtml } from './util.js?v=148';
-import { leerNumero, limpiarErrores, marcarError } from './ui.js?v=148';
+import { escapeHtml } from './util.js?v=149';
+import { leerNumero, limpiarErrores, marcarError } from './ui.js?v=149';
 
 const TAP_MAXIMO = 16;
 const CONTADOR = { etiqueta: 'El contador', min: 0, max: 99999999, entero: true };

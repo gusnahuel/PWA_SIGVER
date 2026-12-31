@@ -2,14 +2,14 @@
  * SIGVER - Mapa: capas, marcadores con clustering, filtros, tarjeta del
  * equipo (celular), popup (escritorio) y "mi ubicación".
  */
-import { estado } from './estado.js?v=148';
-import { fetchConToken } from './api.js?v=148';
+import { estado } from './estado.js?v=149';
+import { fetchConToken } from './api.js?v=149';
 import {
     calcularDistanciaMetros, diasParaInspeccion, escapeHtml, haceCuanto, nombreSubestacion, rumboCardinal, textoDistancia,
-} from './util.js?v=148';
-import { cerrarMenu, esEscritorio, registrarAcciones, setStatus, showToast } from './ui.js?v=148';
-import { abrirFormularioVerificacion } from './verificacion-etc.js?v=148';
-import { abrirFormularioRegulador } from './verificacion-regulador.js?v=148';
+} from './util.js?v=149';
+import { cerrarMenu, esEscritorio, registrarAcciones, setStatus, showToast } from './ui.js?v=149';
+import { abrirFormularioVerificacion } from './verificacion-etc.js?v=149';
+import { abrirFormularioRegulador } from './verificacion-regulador.js?v=149';
 
 // Nombres para mostrar (con tildes y en minúscula salvo la primera letra);
 // un código que no esté acá se muestra igual, pasado a frase
@@ -94,6 +94,8 @@ function clusterIcon(cluster) {
 // ==========================================
 // Mapa base y capas
 // ==========================================
+const ZOOM_SATELITAL_MAX = 17;
+
 function crearMapa() {
     const map = L.map('map', {
         center: CENTRO_PARAGUAY,
@@ -101,15 +103,18 @@ function crearMapa() {
         zoomControl: false,
     });
 
+    // En gran parte de Paraguay Esri no tiene fotos más cerca del nivel 17 y
+    // devuelve un mosaico gris «Map data not yet available». Se piden hasta ese
+    // nivel y, al acercarse más, Leaflet agranda esos mismos mosaicos.
     const mapaSatelital = L.tileLayer(
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        { maxZoom: 19, attribution: '&copy; Esri &mdash; SIGVER ANDE' }
+        { maxZoom: 19, maxNativeZoom: ZOOM_SATELITAL_MAX, attribution: '&copy; Esri &mdash; SIGVER ANDE' }
     ).addTo(map);
 
     // Nombres de ciudades, rutas y límites (activada por defecto)
     const etiquetas = L.tileLayer(
         'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-        { maxZoom: 19 }
+        { maxZoom: 19, maxNativeZoom: ZOOM_SATELITAL_MAX }
     ).addTo(map);
 
     const calles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });

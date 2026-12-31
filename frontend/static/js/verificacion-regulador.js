@@ -4,26 +4,26 @@
  * mediciones: casi siempre es solo revisar lo cargado; las mediciones cambian en
  * cada visita y son las que deciden el reclamo, por eso van justo antes. Sin señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=148';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=148';
-import { estado } from './estado.js?v=148';
-import { fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=148';
+import { guardarVerificacionOffline } from './db.js?v=149';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=149';
+import { estado } from './estado.js?v=149';
+import { fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=149';
 import {
     agregarElementos, agregarEnsayosPat, comprimirImagen, escapeHtml, generarIdLocal, generarUUID, nivelTermografico,
-} from './util.js?v=148';
+} from './util.js?v=149';
 import {
     abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio,
     marcarPanelGuardado, pedirCierrePanel, protegerPanel, registrarAcciones, repintarSegmentados, showToast,
-} from './ui.js?v=148';
-import { actualizarContadorPendientes } from './sync.js?v=148';
+} from './ui.js?v=149';
+import { actualizarContadorPendientes } from './sync.js?v=149';
 import {
     obtenerCondicionesTermografia, obtenerEnsayosPat, obtenerTermografias, reiniciarMediciones,
-} from './mediciones.js?v=148';
-import { cargarElementos, elementosComoGuardados, estadoElementos, obtenerElementosParaEnviar } from './elementos.js?v=148';
+} from './mediciones.js?v=149';
+import { cargarElementos, elementosComoGuardados, estadoElementos, obtenerElementosParaEnviar } from './elementos.js?v=149';
 import {
     estadoLecturas, hayLecturas, mostrarLimites, obtenerAjustesControl, obtenerLecturas, reiniciarLecturas,
-} from './lecturas.js?v=148';
-import { crearInspeccion } from './inspeccion.js?v=148';
+} from './lecturas.js?v=149';
+import { crearInspeccion } from './inspeccion.js?v=149';
 
 const inspeccion = crearInspeccion({ contenedorId: 'reg-inspeccion', cuentaId: 'reg-insp-cuenta', tipo: 'REGULADOR' });
 
