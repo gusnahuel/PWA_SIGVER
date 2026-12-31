@@ -6,10 +6,10 @@
  * 5 minutos) y se muestran arriba de la lista de reclamos. Necesitan señal:
  * sin conexión se deja lo último que se vio.
  */
-import { fetchConToken } from './api.js?v=147';
-import { escapeHtml } from './util.js?v=147';
-import { esGestor } from './sesion.js?v=147';
-import { registrarAcciones, showToast } from './ui.js?v=147';
+import { fetchConToken } from './api.js?v=148';
+import { escapeHtml } from './util.js?v=148';
+import { esGestor } from './sesion.js?v=148';
+import { registrarAcciones, showToast } from './ui.js?v=148';
 
 const API = '/api/operaciones/avisos/';
 const MOSTRAR = 3;   // el resto, en el admin

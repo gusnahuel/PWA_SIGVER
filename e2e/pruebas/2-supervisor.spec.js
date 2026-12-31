@@ -106,3 +106,28 @@ test('el acta PDF de la verificación del ETC', async ({ page }) => {
     expect(respuesta.status()).toBe(200);
     expect(respuesta.headers()['content-type']).toContain('application/pdf');
 });
+
+test('firma electrónica: el supervisor da la conformidad y el acta sale firmada', async ({ page }) => {
+    await page.goto('/admin/operaciones/verificacionetc/');
+    // La verificación quedó firmada por el técnico al enviarla, con la huella intacta
+    await page.locator('#result_list tbody tr').first().locator('th a').click();
+    const bloque = page.locator('.form-group.field-firma_electronica');
+    await expect(bloque).toContainText('Los datos no cambiaron desde la firma');
+    await expect(bloque).toContainText('Firmada por: Técnico E2E');
+    await expect(bloque).toContainText('Conformidad del supervisor: Pendiente');
+
+    await page.goBack();
+    await page.locator('#result_list tbody tr').first().locator('input.action-select').check();
+    await page.selectOption('select[name="action"]', 'dar_conformidad');
+    await page.click('.actions button[type="submit"]');
+    await expect(page.locator('body')).toContainText('Conformidad registrada en 1 verificación(es).');
+
+    await page.locator('#result_list tbody tr').first().locator('th a').click();
+    await expect(bloque).toContainText('Conformidad del supervisor: sup_e2e');
+    await page.screenshot({ path: test.info().outputPath('firma-admin.png'), fullPage: true });
+
+    const href = await page.locator('a[href^="/reportes/etc/"]').first().getAttribute('href');
+    const respuesta = await page.request.get(href);
+    expect(respuesta.status()).toBe(200);
+    require('fs').writeFileSync(test.info().outputPath('acta-firmada.pdf'), await respuesta.body());
+});

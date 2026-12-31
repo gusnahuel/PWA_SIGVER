@@ -29,6 +29,7 @@ gunicorn==27.0.*
 
 # Reportes PDF
 weasyprint==63.0
+segno==1.6.*   # código QR del acta (firma electrónica)
 Pillow>=10.4,<12
 
 # Importación de planillas

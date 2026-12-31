@@ -732,6 +732,10 @@ input[type="file"].form-control { padding: 10px; font-size: 14px; }
 }
 #sheet-reclamos .sheet-header, #sheet-por-visitar .sheet-header { margin-bottom: 0; }
 
+/* Aviso de firma electrónica al pie de los formularios de verificación */
+.nota-firma { margin: 4px 0 12px; font-size: 13px; color: var(--text-muted); display: flex; gap: 8px; align-items: baseline; }
+.nota-firma i { color: var(--ande-blue); }
+
 /* Avisos al supervisor, arriba de la lista de reclamos */
 #avisos-supervisor {
     flex-shrink: 0;

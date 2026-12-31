@@ -22,7 +22,7 @@ from apps.inventario.models import (
     Sitio,
 )
 from apps.usuarios.models import Usuario
-from . import avisos, reclamos
+from . import avisos, firma, reclamos
 from .models import (
     EnsayoPAT, ItemInspeccion, LecturaPAT, LecturaUnidad, MedicionTermografia, PlanInspeccion,
     PuntoInspeccionTermografia,
@@ -2289,3 +2289,109 @@ class AvisosSupervisorTests(ConEvidenciaTests):
         self.assertIsNotNone(aviso.leido)
         ajeno = Aviso.objects.get(usuario=self.jefe)
         self.assertEqual(self.client.get(f'/admin/operaciones/aviso/{ajeno.pk}/abrir/').status_code, 404)
+
+
+class FirmaElectronicaTests(ConEvidenciaTests):
+    """Firma por usuario, huella de los datos (también las fotos) y conformidad del supervisor."""
+    url_etc = '/api/operaciones/verificaciones-etc/'
+
+    def enviar_etc(self, usuario=None, **extra):
+        datos = {
+            'id_verificacion': f'VERIF-ETC-{uuid.uuid4().hex[:8]}', 'client_uuid': str(uuid.uuid4()),
+            'equipo_etc': str(self.equipo.id), 'fecha_verificacion': timezone.now().isoformat(),
+            'tiene_inconveniente': 'false', 'observaciones': 'Todo en orden', 'requiere_reclamo': 'false',
+            'prioridad': '', 'tension_bateria_v': '24.10', 'foto': imagen_de_prueba('etc.jpg'),
+        }
+        datos.update(extra)
+        res = self.cliente(usuario or self.tecnico).post(self.url_etc, datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        return VerificacionETC.objects.get(client_uuid=datos['client_uuid'])
+
+    def accion_conformidad(self, usuario, *verificaciones):
+        request = RequestFactory().post('/admin/')
+        request.user = usuario
+        mensajes = []
+        request._messages = type('M', (), {'add': lambda _s, nivel, texto, *a, **k: mensajes.append(texto)})()
+        modelo = type(verificaciones[0])
+        admin_site._registry[modelo].dar_conformidad(request, modelo.objects.filter(
+            pk__in=[v.pk for v in verificaciones]))
+        return mensajes
+
+    def test_queda_firmada_y_cualquier_cambio_altera_la_huella(self):
+        verif = self.enviar_etc()
+        self.assertEqual(len(verif.huella), 64)
+        self.assertEqual(verif.firmada_por, self.tecnico)
+        self.assertEqual(firma.estado(verif), firma.INTEGRA)
+        # Un dato cambiado después (p. ej., desde el admin)
+        VerificacionETC.objects.filter(pk=verif.pk).update(observaciones='Todo en orden.')
+        verif.refresh_from_db()
+        self.assertEqual(firma.estado(verif), firma.ALTERADA)
+        # Volver al dato original devuelve la misma huella: el cálculo es siempre el mismo
+        VerificacionETC.objects.filter(pk=verif.pk).update(observaciones='Todo en orden')
+        self.assertEqual(firma.estado(verif), firma.INTEGRA)
+
+    def test_una_foto_cambiada_altera_la_huella(self):
+        verif = self.enviar_etc()
+        with open(verif.foto.path, 'ab') as archivo:
+            archivo.write(b'x')
+        self.assertEqual(firma.estado(verif), firma.ALTERADA)
+
+    def test_regulador_incluye_mediciones_y_lecturas(self):
+        termos = [{'id_medicion': 'TERM-FIR-1', 'punto': 'P-TST', 'fecha_hora': timezone.now().isoformat(),
+                   'temperatura_punto_c': 45.5, 'temperatura_ambiente_c': 30, 'delta_temperatura_c': 15.5,
+                   'nivel_termografico': 'Nivel 1'}]
+        ensayos = [{'id_ensayo': 'PAT-FIR-1', 'fecha_ensayo': timezone.now().isoformat(), 'resultado': 'CONFORME',
+                    'condicion_suelo': 'Seco', 'lecturas': [
+                        {'id_lectura': 'LECT-FIR-1', 'tipo_lectura': 'MEDICION', 'distancia_m': 10, 'valor_ohm': 4.2}]}]
+        datos = self.datos_regulador(mediciones_termografia=json.dumps(termos), ensayos_pat=json.dumps(ensayos))
+        res = self.cliente(self.tecnico).post('/api/operaciones/verificaciones/', datos, format='multipart')
+        self.assertEqual(res.status_code, 201, res.data)
+        verif = Verificacion.objects.get(client_uuid=datos['client_uuid'])
+        self.assertEqual(firma.estado(verif), firma.INTEGRA)
+        LecturaPAT.objects.filter(id_lectura='LECT-FIR-1').update(valor_ohm=2.1)
+        self.assertEqual(firma.estado(verif), firma.ALTERADA)
+
+    def test_un_reclamo_posterior_no_altera_la_huella(self):
+        verif = self.enviar_etc(tiene_inconveniente='true', requiere_reclamo='true', prioridad='ALTA')
+        reclamo = verif.reclamos.get()
+        reclamo.estado = 'ASIGNADO'
+        reclamo.responsable_asignado = self.personal_tecnico
+        reclamo.save()
+        self.assertEqual(firma.estado(verif), firma.INTEGRA)
+
+    def test_conformidad_del_supervisor(self):
+        verif = self.enviar_etc()
+        alterada = self.enviar_etc()
+        VerificacionETC.objects.filter(pk=alterada.pk).update(observaciones='otra cosa')
+        anterior = VerificacionETC.objects.create(
+            id_verificacion='VERIF-VIEJA', equipo_etc=self.equipo, fecha_verificacion=timezone.now(),
+            responsable=self.personal_tecnico, client_uuid=uuid.uuid4())
+
+        mensajes = self.accion_conformidad(self.supervisor, verif, alterada, anterior)
+        verif.refresh_from_db()
+        self.assertEqual(verif.conforme_por, self.supervisor)
+        self.assertIsNotNone(verif.conforme_en)
+        self.assertIn('Conformidad registrada en 1 verificación(es).', mensajes)
+        self.assertTrue(any('los datos cambiaron después de la firma' in m for m in mensajes))
+        self.assertTrue(any('es anterior a la firma electrónica' in m for m in mensajes))
+        self.assertTrue(any('ya tenía la conformidad' in m for m in self.accion_conformidad(self.supervisor, verif)))
+        # La conformidad no forma parte de la huella
+        self.assertEqual(firma.estado(verif), firma.INTEGRA)
+
+    def test_acta_con_la_firma(self):
+        from .views import _firma_del_acta
+        verif = self.enviar_etc(usuario=self.supervisor, responsable=str(self.personal_tecnico.pk))
+        self.assertEqual(verif.firmada_por, self.supervisor)   # quien la envió, no el responsable
+        request = RequestFactory().get('/')
+        datos = _firma_del_acta(request, verif)
+        self.assertEqual(datos['a_nombre_de'], 'Técnico Uno')
+        self.assertEqual(datos['huella_corta'], firma.huella_corta(verif.huella))
+        self.assertRegex(datos['huella_corta'], r'^[0-9A-F]{4}(-[0-9A-F]{4}){3}$')
+        self.assertTrue(datos['qr'].startswith('data:image/svg+xml'))
+
+        self.supervisor.is_staff = True
+        self.supervisor.save()
+        self.client.force_login(self.supervisor)
+        res = self.client.get(f'/reportes/etc/{verif.pk}/')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res['Content-Type'], 'application/pdf')

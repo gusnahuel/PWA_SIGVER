@@ -449,3 +449,30 @@ cambiar la batería, rangos de compensación (±24 V) y de factor de potencia.
   que las envíe).
 - Los avisos son para supervisores. El técnico ya recibe los reclamos nuevos
   asignados con el aviso de la app.
+
+### ADR-027: Firma electrónica de las verificaciones (a prueba)
+**Decisión:**
+- **Firma por usuario, sin dibujo.** La verificación queda firmada por el usuario
+  que la envió. Su identidad la da el ingreso con usuario y contraseña. Si un
+  supervisor la carga a nombre de un técnico, la firma es del supervisor y el acta
+  lo dice.
+- **Huella** (`apps/operaciones/firma.py`): un SHA-256 de todos los campos de la
+  verificación, de sus filas relacionadas (lecturas, mediciones, ensayos, respuestas
+  de inspección, fallas) y del contenido de cada foto. Se calcula en el servidor al
+  recibirla, leyendo los datos de la base, y se guarda. Al abrir la verificación o
+  emitir el acta se vuelve a calcular y se compara. Los reclamos no entran, porque
+  cambian después por su cuenta; la conformidad tampoco.
+- **Conformidad del supervisor:** una acción del admin. Solo se da si la huella
+  está intacta, y queda el usuario y la hora.
+- **En el acta:** firmante, conformidad, la huella (corta y completa), si los datos
+  cambiaron, y un QR a la verificación en el sistema (`segno`). Las verificaciones
+  recibidas antes no tienen huella y conservan las líneas para firmar a mano.
+- Todo está aislado para poder quitarlo: el módulo `firma.py`, el modelo abstracto
+  `FirmaElectronica` (migración 0024), el bloque del acta, el `FirmaAdminMixin` y la
+  nota en los formularios de la app.
+
+**Límites:**
+- Es una firma electrónica, no una firma digital con certificado (Ley 4017/2010).
+- Quien tenga acceso directo a la base puede cambiar un dato y recalcular la
+  huella. La prueba fuerte es el acta ya emitida y archivada.
+- Vale si cada técnico usa su propio usuario.

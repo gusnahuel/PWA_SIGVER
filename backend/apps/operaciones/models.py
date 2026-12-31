@@ -101,7 +101,25 @@ class ItemInspeccion(models.Model):
 # VERIFICACIÓN DE REGULADORES
 # =====================================================
 
-class Verificacion(models.Model):
+class FirmaElectronica(models.Model):
+    """
+    Firma electrónica de la verificación (apps/operaciones/firma.py): quién la
+    envió, la huella de los datos y la conformidad del supervisor.
+    """
+    huella = models.CharField(max_length=64, blank=True, editable=False,
+                              help_text='SHA-256 de los datos al recibirla')
+    firmada_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, editable=False,
+                                    on_delete=models.SET_NULL, related_name='%(class)s_firmadas')
+    firmada_en = models.DateTimeField(null=True, blank=True, editable=False)
+    conforme_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, editable=False,
+                                     on_delete=models.SET_NULL, related_name='%(class)s_conformes')
+    conforme_en = models.DateTimeField(null=True, blank=True, editable=False)
+
+    class Meta:
+        abstract = True
+
+
+class Verificacion(FirmaElectronica):
     """Verificación completa de un regulador (formato Excel)."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     id_verificacion = models.CharField(max_length=50, unique=True)
@@ -311,7 +329,7 @@ class Verificacion(models.Model):
 # VERIFICACIÓN DE ETC
 # =====================================================
 
-class VerificacionETC(models.Model):
+class VerificacionETC(FirmaElectronica):
     """Verificación simplificada de un ETC (1 foto + falla opcional)."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     id_verificacion = models.CharField(max_length=50, unique=True)

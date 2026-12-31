@@ -19,7 +19,7 @@ from apps.usuarios.permisos import (
     InmutableSalvoAdminEAM, agencias_del_usuario, filtrar_reclamos_por_rol, filtrar_verificaciones_por_rol,
 )
 
-from . import avisos, geo, indicadores, indicadores_inspeccion, reclamos
+from . import avisos, firma, geo, indicadores, indicadores_inspeccion, reclamos
 from .excel import ExportarExcelMixin, respuesta_xlsx
 from .models import (
     TipoFallaETC, Verificacion, VerificacionETC,
@@ -197,9 +197,48 @@ class LecturaUnidadInline(InmutableSalvoAdminEAM, admin.TabularInline):
         return f'{LecturaUnidad.texto_tap(obj.tap_minimo) or "?"} / {LecturaUnidad.texto_tap(obj.tap_maximo) or "?"}'
 
 
+class FirmaAdminMixin:
+    """Firma electrónica (apps/operaciones/firma.py): estado de la huella y conformidad del supervisor."""
+
+    @admin.display(description='Firma electrónica')
+    def firma_electronica(self, obj):
+        situacion = firma.estado(obj)
+        if situacion == firma.SIN_FIRMA:
+            return 'Recibida antes de la firma electrónica (sin huella).'
+        estado_txt = ('<span class="sg-badge sg-sitio-normal">Los datos no cambiaron desde la firma</span>'
+                      if situacion == firma.INTEGRA else
+                      '<span class="sg-badge sg-sitio-critico">Atención: los datos cambiaron después de la firma</span>')
+        conforme = (format_html('{} · {}', firma.nombre(obj.conforme_por), date_format(
+            timezone.localtime(obj.conforme_en), 'd/m/Y H:i')) if obj.conforme_en else 'Pendiente')
+        return format_html(
+            '{}<br><b>Firmada por:</b> {} · {}<br><b>Huella:</b> <code>{}</code> <small>({})</small>'
+            '<br><b>Conformidad del supervisor:</b> {}',
+            format_html(estado_txt), firma.nombre(obj.firmada_por),
+            date_format(timezone.localtime(obj.firmada_en), 'd/m/Y H:i'),
+            firma.huella_corta(obj.huella), obj.huella, conforme)
+
+    def has_conformidad_permission(self, request):
+        return request.user.es_supervisor
+
+    @admin.action(description='Dar conformidad (firma del supervisor)', permissions=['conformidad'])
+    def dar_conformidad(self, request, queryset):
+        dadas, rechazadas = 0, []
+        for verificacion in queryset:
+            error = firma.dar_conformidad(verificacion, request.user)
+            if error:
+                rechazadas.append(f'{verificacion.id_verificacion}: {error}')
+            else:
+                dadas += 1
+        if dadas:
+            self.message_user(request, f'Conformidad registrada en {dadas} verificación(es).', messages.SUCCESS)
+        for texto in rechazadas:
+            self.message_user(request, f'Sin conformidad — {texto}.', messages.WARNING)
+
+
 @admin.register(Verificacion)
-class VerificacionAdmin(ExportarExcelMixin, AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISModelAdmin):
-    actions = ('exportar_excel',)
+class VerificacionAdmin(FirmaAdminMixin, ExportarExcelMixin, AlcanceVerificacionesMixin, InmutableSalvoAdminEAM,
+                        GISModelAdmin):
+    actions = ('dar_conformidad', 'exportar_excel')
     nombre_excel = 'verificaciones_reguladores'
     columnas_excel = (
         ('Verificación', 'id_verificacion'), ('Fecha', 'fecha_verificacion'), ('Sitio', 'sitio.id_sitio'),
@@ -231,10 +270,11 @@ class VerificacionAdmin(ExportarExcelMixin, AlcanceVerificacionesMixin, Inmutabl
     date_hierarchy = 'fecha_verificacion'
     list_per_page = 25
     inlines = [InspeccionRegulador, LecturaUnidadInline, MedicionTermografiaInline, EnsayoPATInline]
-    readonly_fields = ('synced_at', 'boton_pdf', 'fotos', 'distancia_gps', 'agencia_responsable')
+    readonly_fields = ('synced_at', 'boton_pdf', 'fotos', 'distancia_gps', 'agencia_responsable', 'firma_electronica')
     fieldsets = (
         ('Identificación', {'fields': ('id_verificacion', 'sitio', 'componente', 'fecha_verificacion',
-                                       'responsable', 'agencia_responsable', 'nro_orden_trabajo', 'boton_pdf')}),
+                                       'responsable', 'agencia_responsable', 'nro_orden_trabajo', 'boton_pdf',
+                                       'firma_electronica')}),
         ('Estado del sitio', {'fields': ('estado_sitio', 'tipo_control_verificado', 'tipo_banco_verificado',
                                          'valla_perimetral', 'es_hibrido', 'configuracion_observada',
                                          'observaciones_control_unico', 'observaciones')}),
@@ -304,8 +344,9 @@ class VerificacionAdmin(ExportarExcelMixin, AlcanceVerificacionesMixin, Inmutabl
 
 
 @admin.register(VerificacionETC)
-class VerificacionETCAdmin(ExportarExcelMixin, AlcanceVerificacionesMixin, InmutableSalvoAdminEAM, GISModelAdmin):
-    actions = ('exportar_excel',)
+class VerificacionETCAdmin(FirmaAdminMixin, ExportarExcelMixin, AlcanceVerificacionesMixin, InmutableSalvoAdminEAM,
+                           GISModelAdmin):
+    actions = ('dar_conformidad', 'exportar_excel')
     nombre_excel = 'verificaciones_etc'
     columnas_excel = (
         ('Verificación', 'id_verificacion'), ('Fecha', 'fecha_verificacion'), ('Equipo', 'equipo_etc.nro_equipo'),
@@ -344,11 +385,12 @@ class VerificacionETCAdmin(ExportarExcelMixin, AlcanceVerificacionesMixin, Inmut
     date_hierarchy = 'fecha_verificacion'
     list_per_page = 25
     inlines = [InspeccionETC]
-    readonly_fields = ('synced_at', 'boton_pdf', 'vista_foto', 'distancia_gps', 'agencia_responsable',
+    readonly_fields = ('synced_at', 'boton_pdf', 'vista_foto', 'distancia_gps', 'agencia_responsable', 'firma_electronica',
                        'nivel_termografia')
     fieldsets = (
         ('Identificación', {'fields': ('id_verificacion', 'equipo_etc', 'fecha_verificacion',
-                                       'responsable', 'agencia_responsable', 'nro_orden_trabajo', 'boton_pdf')}),
+                                       'responsable', 'agencia_responsable', 'nro_orden_trabajo', 'boton_pdf',
+                                       'firma_electronica')}),
         ('Resultado', {'fields': ('tiene_inconveniente', 'fallas', 'observaciones',
                                   'requiere_reclamo', 'prioridad')}),
         ('Maniobra y seguridad', {'fields': ('nro_consignacion', 'autorizado_por_cod', 'analisis_seguridad')}),

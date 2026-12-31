@@ -1,11 +1,11 @@
 /**
  * SIGVER - Sesión: login, datos del usuario en el menú y cierre de sesión.
  */
-import { estado } from './estado.js?v=147';
-import { iniciales } from './util.js?v=147';
-import { abrirModal, cerrarMenu, cerrarModal, registrarAcciones, showToast } from './ui.js?v=147';
-import { fetchConToken } from './api.js?v=147';   // import circular: solo se usa al enviar el formulario
-import { obtenerPendientesPropios } from './sync.js?v=147';
+import { estado } from './estado.js?v=148';
+import { iniciales } from './util.js?v=148';
+import { abrirModal, cerrarMenu, cerrarModal, registrarAcciones, showToast } from './ui.js?v=148';
+import { fetchConToken } from './api.js?v=148';   // import circular: solo se usa al enviar el formulario
+import { obtenerPendientesPropios } from './sync.js?v=148';
 
 const ROLES_GESTION = ['supervisor_zona', 'admin_eam'];
 const NOMBRE_ROL = {

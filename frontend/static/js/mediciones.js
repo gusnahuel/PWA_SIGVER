@@ -2,11 +2,11 @@
  * SIGVER - Mediciones del formulario de reguladores (paso 4):
  * termografías y ensayos de puesta a tierra (PAT), con alta, edición y borrado.
  */
-import { fetchConToken } from './api.js?v=147';
-import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=147';
+import { fetchConToken } from './api.js?v=148';
+import { comprimirImagen, escapeHtml, generarIdLocal, nivelTermografico } from './util.js?v=148';
 import {
     abrirModal, cerrarModal, confirmar, leerNumero, limpiarErrores, marcarError, registrarAcciones, showToast,
-} from './ui.js?v=147';
+} from './ui.js?v=148';
 
 // Límites de cada valor: los de la base de datos (2 decimales) más los físicos
 // (una distancia, corriente o resistencia no es negativa). Si un valor no entra,

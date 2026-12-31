@@ -13,7 +13,7 @@ from rest_framework_gis.serializers import GeometryField
 
 from apps.inventario.models import ElementoEquipo, EquipoETC, Personal, Sitio
 from apps.usuarios.permisos import filtrar_personal_por_rol
-from . import estado_red, geo, reclamos
+from . import estado_red, firma, geo, reclamos
 from .models import (
     EnsayoPAT, HistorialReclamo, ItemInspeccion, LecturaPAT, LecturaUnidad, MedicionTermografia,
     PuntoInspeccionTermografia, Reclamo, RespuestaInspeccion, TipoFallaETC, Verificacion, VerificacionETC,
@@ -292,6 +292,7 @@ class VerificacionETCSerializer(InspeccionMixin, ResponsableDesdeUsuarioMixin, D
 
         # Primero el reclamo (nuevo o el que ya estaba abierto) y después el
         # estado del equipo en el mapa, que tiene en cuenta los reclamos abiertos
+        firma.firmar(verificacion, self.context['request'].user)
         if verificacion.requiere_reclamo:
             reclamos.registrar_falla(self.context['request'].user, verificacion)
         estado_red.por_verificacion_etc(verificacion)
@@ -584,6 +585,7 @@ class VerificacionSerializer(InspeccionMixin, ResponsableDesdeUsuarioMixin, Dato
             for lectura in lecturas_unidades
         )
         self._guardar_inspeccion(verificacion, respuestas)
+        firma.firmar(verificacion, self.context['request'].user)
 
         if verificacion.requiere_reclamo:
             reclamos.registrar_falla(self.context['request'].user, verificacion)

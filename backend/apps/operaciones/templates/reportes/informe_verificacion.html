@@ -179,6 +179,21 @@
     .firma + .firma { margin-left: 8%; }
     .firma .val { font-size: 8.5pt; }
     .firma .etq { margin-bottom: .5mm; }
+
+    /* Firma electrónica (apps/operaciones/firma.py) */
+    .firma-electronica { margin-top: 8mm; page-break-inside: avoid; border: .8pt solid var(--linea); border-radius: 2mm; padding: 3mm 4mm; }
+    .firma-electronica h3 { margin: 0 0 2mm; font-size: 10pt; }
+    .fe-cuerpo { display: table; width: 100%; }
+    .fe-datos, .fe-qr { display: table-cell; vertical-align: top; }
+    .fe-qr { width: 30mm; text-align: right; }
+    .fe-qr img { width: 26mm; height: 26mm; }
+    .fe-qr small { display: block; font-size: 6.5pt; color: var(--texto-2); margin-top: 1mm; }
+    .fe-linea { font-size: 8.5pt; margin-bottom: 1.6mm; }
+    .fe-linea .etq { display: block; }
+    .fe-huella { font-size: 13pt; font-weight: 700; letter-spacing: .06em; }
+    .fe-estado { display: inline-block; margin-top: 1mm; padding: .6mm 2mm; border-radius: 1.5mm; font-size: 8pt; font-weight: 700; }
+    .fe-estado.ok { background: var(--ok-bg); color: var(--ok); }
+    .fe-estado.peligro { background: var(--peligro-bg); color: var(--peligro); }
 </style>
 </head>
 <body>
@@ -538,6 +553,8 @@
     <p class="nota">Acta generada por SIGVER a partir del registro enviado desde el celular del técnico.
         La distancia al equipo la calcula el servidor con las coordenadas GPS registradas.</p>
 
+    {% if firma.estado == 'sin_firma' %}
+    {# Recibida antes de la firma electrónica: firmas a mano, como antes #}
     <div class="firmas">
         <div class="firma">
             <span class="etq">Técnico responsable</span>
@@ -548,6 +565,41 @@
             <span class="val vacio">Nombre y firma</span>
         </div>
     </div>
+    {% else %}
+    <div class="firma-electronica">
+        <h3>Firma electrónica</h3>
+        <div class="fe-cuerpo">
+            <div class="fe-datos">
+                <div class="fe-linea">
+                    <span class="etq">Firmada por</span>
+                    <b>{{ firma.firmante }}</b>{% if firma.usuario %} (usuario {{ firma.usuario }}){% endif %}
+                    · al enviarla, recibida el {{ firma.firmada_en|date:"d/m/Y H:i" }} h
+                    {% if firma.a_nombre_de %}<br>Cargada a nombre de {{ firma.a_nombre_de }}{% endif %}
+                </div>
+                <div class="fe-linea">
+                    <span class="etq">Conformidad del supervisor</span>
+                    {% if firma.conforme %}<b>{{ firma.conforme }}</b> · {{ firma.conforme_en|date:"d/m/Y H:i" }} h{% else %}<span class="vacio">Pendiente</span>{% endif %}
+                </div>
+                <div class="fe-linea">
+                    <span class="etq">Huella de los datos</span>
+                    <span class="fe-huella">{{ firma.huella_corta }}</span><br>
+                    <span class="mono">{{ firma.huella }}</span><br>
+                    {% if firma.estado == 'integra' %}
+                    <span class="fe-estado ok">Los datos no cambiaron desde la firma</span>
+                    {% else %}
+                    <span class="fe-estado peligro">Atención: los datos cambiaron después de la firma</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="fe-qr">
+                <img src="{{ firma.qr }}" alt="">
+                <small>Escanear para comprobar la huella en SIGVER</small>
+            </div>
+        </div>
+        <p class="nota">Firma electrónica por usuario y contraseña. La huella (SHA-256) se calcula con todos los
+            datos y las fotos de la verificación: si alguno cambia, la huella cambia.</p>
+    </div>
+    {% endif %}
 </section>
 
 </body>

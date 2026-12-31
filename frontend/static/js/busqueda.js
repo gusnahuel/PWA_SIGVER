@@ -1,10 +1,10 @@
 /**
  * SIGVER - Búsqueda de equipos (ETC y reguladores) por código, alimentador o subestación.
  */
-import { estado } from './estado.js?v=147';
-import { escapeHtml, nombreSubestacion } from './util.js?v=147';
-import { abrirPanel, cerrarMenu, esEscritorio, registrarAcciones } from './ui.js?v=147';
-import { cerrarTarjetaEquipo } from './mapa.js?v=147';
+import { estado } from './estado.js?v=148';
+import { escapeHtml, nombreSubestacion } from './util.js?v=148';
+import { abrirPanel, cerrarMenu, esEscritorio, registrarAcciones } from './ui.js?v=148';
+import { cerrarTarjetaEquipo } from './mapa.js?v=148';
 
 const MIN_LETRAS = 2;
 const MAX_RESULTADOS = 50; // más que esto traba los celulares de gama baja

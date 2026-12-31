@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import timedelta
 from io import BytesIO
 
+from django.conf import settings
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.staticfiles import finders
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -15,6 +16,7 @@ from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 from rest_framework import status, viewsets
@@ -27,7 +29,7 @@ from apps.inventario.models import Personal
 from apps.usuarios.permisos import (
     SoloLecturaParaConsulta, filtrar_personal_por_rol, filtrar_reclamos_por_rol, filtrar_verificaciones_por_rol,
 )
-from . import geo, reclamos
+from . import firma, geo, reclamos
 from .models import (
     ItemInspeccion, LecturaUnidad, PuntoInspeccionTermografia, Reclamo, TipoFallaETC, Verificacion, VerificacionETC,
 )
@@ -288,6 +290,31 @@ def _lecturas_del_acta(verificacion):
     return filas
 
 
+def _firma_del_acta(request, verificacion):
+    """Bloque «Firma electrónica» del acta (apps/operaciones/firma.py)."""
+    situacion = firma.estado(verificacion)
+    if situacion == firma.SIN_FIRMA:
+        return {'estado': situacion}
+    ruta = reverse(f'admin:operaciones_{verificacion._meta.model_name}_change', args=[verificacion.pk])
+    url = (f'{settings.SIGVER_URL_PUBLICA.rstrip("/")}{ruta}' if settings.SIGVER_URL_PUBLICA
+           else request.build_absolute_uri(ruta))
+    firmante = verificacion.firmada_por
+    personal = getattr(firmante, 'personal', None) if firmante else None
+    return {
+        'estado': situacion,
+        'firmante': firma.nombre(firmante),
+        'usuario': firmante.username if firmante else '',
+        'a_nombre_de': (verificacion.responsable.nombre_completo
+                        if personal is None or personal.pk != verificacion.responsable_id else ''),
+        'firmada_en': verificacion.firmada_en,
+        'conforme': firma.nombre(verificacion.conforme_por) if verificacion.conforme_en else '',
+        'conforme_en': verificacion.conforme_en,
+        'huella': verificacion.huella,
+        'huella_corta': firma.huella_corta(verificacion.huella),
+        'qr': firma.qr_svg(url),
+    }
+
+
 @staff_member_required
 def generar_informe_pdf(request, tipo, id):
     """Acta PDF de una verificación. Solo accesible desde el admin (usuarios staff)."""
@@ -348,6 +375,7 @@ def generar_informe_pdf(request, tipo, id):
 
     contexto.update(
         verificacion=verificacion,
+        firma=_firma_del_acta(request, verificacion),
         veredicto=veredicto,
         ubicacion=_ubicacion_del_acta(verificacion),
         fotos=[(titulo, b64) for titulo, b64 in fotos if b64],
