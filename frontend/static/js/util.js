@@ -38,6 +38,17 @@ export function iniciales(nombre) {
         .join('') || '?';
 }
 
+// Días que faltan para la próxima inspección según el plan de su tipo de equipo
+// (negativo: vencida hace tantos días). -Infinity si nunca se verificó; null si no
+// se sabe (mapa guardado por una versión anterior, sin los días ni la fecha de los
+// reguladores). `diasPorDefecto`: el plazo fijo que usaban los ETC antes del plan.
+export function diasParaInspeccion(props, diasPorDefecto = 30) {
+    if (props.tipo === 'REGULADOR' && props.dias_inspeccion === undefined) return null;
+    if (!props.fecha_ultima_verificacion) return -Infinity;
+    const transcurridos = (Date.now() - new Date(props.fecha_ultima_verificacion)) / 86400000;
+    return (props.dias_inspeccion ?? diasPorDefecto) - transcurridos;
+}
+
 export function haceCuanto(fechaIso) {
     if (!fechaIso) return 'Nunca';
     const dias = Math.floor((Date.now() - new Date(fechaIso)) / 86400000);

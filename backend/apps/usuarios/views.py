@@ -11,6 +11,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenBlacklistView, TokenObtainPairView, TokenRefreshView
 
 from .seguridad import MENSAJE_BLOQUEO, esta_bloqueado
+from .permisos import agencias_del_usuario
 
 
 class PerfilUsuarioView(APIView):
@@ -29,7 +30,10 @@ class PerfilUsuarioView(APIView):
             'username': user.username,
             'nombre': user.get_full_name() or user.username,
             'rol': user.rol,
-            'personal_id': str(personal_id) if personal_id else None
+            'personal_id': str(personal_id) if personal_id else None,
+            # Agencias en las que trabaja (la app arma «Por visitar» con sus reguladores).
+            # null = todo el departamento (admin, consulta o supervisor sin agencias asignadas).
+            'agencias': sorted(str(a) for a in agencias_del_usuario(user) or []) or None,
         })
 
 

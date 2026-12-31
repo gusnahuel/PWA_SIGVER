@@ -2169,3 +2169,21 @@ class IndicadoresHistorialExcelTests(BaseSigverTest):
                                          agencia_responsable=self.agencia)
         filas = exportar('operaciones_reclamo', [reclamo.pk])
         self.assertEqual((filas[1][0], filas[1][1]), ('REC-XLS', 'ETC TST-99'))
+
+
+class PorVisitarDatosTests(BaseSigverTest):
+    """Lo que la app necesita para «Por visitar»: la agencia de cada regulador y las del usuario."""
+
+    def test_perfil_trae_las_agencias(self):
+        perfil = self.cliente(self.tecnico).get('/api/usuarios/me/').data
+        self.assertEqual(perfil['agencias'], [str(self.agencia.id)])
+        self.supervisor.agencias_asignadas.add(self.otra_agencia)
+        perfil = self.cliente(self.supervisor).get('/api/usuarios/me/').data
+        self.assertEqual(sorted(perfil['agencias']), sorted([str(self.agencia.id), str(self.otra_agencia.id)]))
+        # Sin agencias: todo el departamento
+        self.assertIsNone(self.cliente(self.consulta).get('/api/usuarios/me/').data['agencias'])
+
+    def test_mapa_trae_la_agencia_del_regulador(self):
+        res = self.cliente(self.tecnico).get('/api/inventario/sitios/')
+        sitios = res.data['features'] if 'features' in res.data else res.data['results']['features']
+        self.assertEqual(str(sitios[0]['properties']['agencia_id']), str(self.agencia.id))

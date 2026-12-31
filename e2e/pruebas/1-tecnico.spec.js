@@ -166,6 +166,14 @@ test('sin señal: la verificación queda en el celular y se envía sola al volve
     await expect.poll(() => pendientesEnElCelular(p), { timeout: 20_000 }).toBe(0);
 });
 
+test('con todo verificado, en «Por visitar» queda solo el reclamo', async () => {
+    await pagina.click('#nav-inferior [data-accion="abrir-por-visitar"]');
+    const tarjetas = pagina.locator('#lista-por-visitar .visita-card');
+    await expect(tarjetas).toHaveCount(1);
+    await expect(tarjetas.first()).toContainText('Reclamo REC-E2E');
+    await expect(tarjetas.first()).not.toContainText('Inspección');
+});
+
 test('ningún error de JavaScript en todo el recorrido', async () => {
     expect(errores).toEqual([]);
 });

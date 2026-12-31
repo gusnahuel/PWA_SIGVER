@@ -391,3 +391,29 @@ cambiar la batería, rangos de compensación (±24 V) y de factor de potencia.
 - Las pruebas en el navegador necesitan Linux con nginx; en Windows se confía en el CI.
 - Los indicadores de inventario (el plan) son de todo el inventario: los sitios
   y ETC no se filtran por rol, igual que en el mapa.
+
+### ADR-025: «Por visitar», la ruta del día en el celular
+**Decisión:**
+- Una pestaña nueva en la barra inferior (`por-visitar.js`) arma la lista con lo
+  que el celular ya tiene guardado, así que funciona sin señal:
+  - reguladores de las agencias del usuario con la inspección vencida o que vence
+    en los próximos 15 días (según el plan de `dias_inspeccion`);
+  - ETC en la misma situación a menos de 30 km del GPS: los ETC no tienen agencia,
+    así que la cercanía reemplaza a la agencia;
+  - los reclamos del técnico sin terminar (abierto, asignado, en proceso), estén
+    donde estén. Si el equipo además tiene la inspección pendiente, va en la misma fila.
+- Orden: con GPS, del más cercano al más lejano (en línea recta); sin GPS, primero
+  los reclamos por prioridad y después las inspecciones más vencidas, con un aviso.
+- Cada fila: «Ir» (Google Maps), «Verificar» (el mismo formulario del mapa) y
+  «Reclamo». Al guardar, la verificación actualiza la fecha del equipo en el
+  celular y la fila sale de la lista la próxima vez que se abre.
+- El servidor manda lo que faltaba: la agencia de cada regulador en el mapa y las
+  agencias del usuario en `/api/usuarios/me/` (sin agencias = todo el departamento,
+  y entonces los reguladores también se eligen por cercanía).
+- Se llama «Por visitar» y no «Pendientes» porque esa pestaña ya es la cola de lo
+  guardado sin señal.
+
+**Límites:**
+- La distancia es en línea recta, no por camino.
+- Un celular con el mapa guardado por una versión anterior no conoce la agencia de
+  los reguladores: no los muestra hasta que el mapa se actualice con señal.

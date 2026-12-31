@@ -16,8 +16,8 @@
     <link rel="preload" href="/static/vendor/inter-5.2.5/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
     <!-- Nuestro CSS: variables compartidas con el admin + estilos de la app -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=145">
-    <link rel="stylesheet" href="/static/css/style.css?v=145">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=146">
+    <link rel="stylesheet" href="/static/css/style.css?v=146">
 
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#002f6c">
@@ -158,6 +158,9 @@
         <button type="button" class="nav-item activo" data-nav="mapa" data-accion="ir-mapa">
             <span class="nav-icono"><i class="fa-solid fa-map" aria-hidden="true"></i></span>Mapa
         </button>
+        <button type="button" class="nav-item" data-nav="por-visitar" data-accion="abrir-por-visitar">
+            <span class="nav-icono"><i class="fa-solid fa-route" aria-hidden="true"></i></span>Por visitar
+        </button>
         <button type="button" class="nav-item" data-nav="reclamos" data-accion="abrir-reclamos">
             <span class="nav-icono"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span class="nav-badge rojo" id="nav-badge-reclamos" style="display: none;"></span></span>Reclamos
         </button>
@@ -202,6 +205,11 @@
             <li class="active">
                 <button type="button" class="sidebar-boton" data-accion="ir-mapa">
                 <i class="fa-solid fa-map" aria-hidden="true"></i> Mapa
+                </button>
+            </li>
+            <li>
+                <button type="button" class="sidebar-boton" data-accion="abrir-por-visitar">
+                <i class="fa-solid fa-route" aria-hidden="true"></i> Por visitar
                 </button>
             </li>
             <li>
@@ -1351,6 +1359,21 @@
         </div>
     </div>
 
+    <!-- POR VISITAR: inspecciones vencidas o por vencer y reclamos sin terminar (por-visitar.js) -->
+    <div id="sheet-por-visitar" class="bottom-sheet" role="dialog" aria-labelledby="titulo-por-visitar">
+        <div class="sheet-header" style="flex-shrink: 0;">
+            <div>
+                <h3 class="sheet-title" id="titulo-por-visitar"><i class="fa-solid fa-route" aria-hidden="true"></i> Por visitar</h3>
+                <div class="sheet-sub" id="por-visitar-sub"></div>
+            </div>
+            <button type="button" class="btn-round" data-accion="recargar-por-visitar" aria-label="Actualizar"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
+            <button type="button" class="btn-close solo-escritorio" aria-label="Cerrar"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <div id="lista-por-visitar">
+            <div class="empty-state">Cargando...</div>
+        </div>
+    </div>
+
     <!-- MODAL: FINALIZAR RECLAMO (evidencia para validación del supervisor) -->
     <div id="modal-evidencia-reclamo" class="modal-overlay" style="display: none;" role="dialog" aria-labelledby="titulo-evidencia">
         <!-- Dos modos: «Iniciar trabajo» (foto del estado inicial) y
@@ -1449,6 +1472,6 @@
     <script src="/static/vendor/leaflet-1.9.4/leaflet.js"></script>
     <script src="/static/vendor/markercluster-1.5.3/leaflet.markercluster.js"></script>
     <!-- Nuestro JS -->
-    <script type="module" src="/static/js/app.js?v=145"></script>
+    <script type="module" src="/static/js/app.js?v=146"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
  * SIGVER - Piezas de interfaz compartidas: notificaciones, paneles, menú,
  * contadores, botones segmentados y el registro de acciones de los botones.
  */
-import { escapeHtml } from './util.js?v=145';
+import { escapeHtml } from './util.js?v=146';
 
 // ==========================================
 // Acciones: data-accion="nombre" en el HTML en lugar de onclick="..."
@@ -88,7 +88,7 @@ export function avisarSoloCelular() {
 // ==========================================
 // Paneles (bottom sheets en el celular, laterales en escritorio)
 // ==========================================
-const PANELES = ['sheet-verificacion', 'sheet-regulador', 'search-sheet', 'sheet-reclamos', 'sheet-alta'];
+const PANELES = ['sheet-verificacion', 'sheet-regulador', 'search-sheet', 'sheet-reclamos', 'sheet-por-visitar', 'sheet-alta'];
 
 export function cerrarPaneles(excepto = null) {
     PANELES.forEach((id) => {

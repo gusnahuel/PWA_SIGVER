@@ -2,14 +2,14 @@
  * SIGVER - Mapa: capas, marcadores con clustering, filtros, tarjeta del
  * equipo (celular), popup (escritorio) y "mi ubicación".
  */
-import { estado } from './estado.js?v=145';
-import { fetchConToken } from './api.js?v=145';
+import { estado } from './estado.js?v=146';
+import { fetchConToken } from './api.js?v=146';
 import {
-    calcularDistanciaMetros, escapeHtml, haceCuanto, nombreSubestacion, rumboCardinal, textoDistancia,
-} from './util.js?v=145';
-import { cerrarMenu, esEscritorio, registrarAcciones, setStatus, showToast } from './ui.js?v=145';
-import { abrirFormularioVerificacion } from './verificacion-etc.js?v=145';
-import { abrirFormularioRegulador } from './verificacion-regulador.js?v=145';
+    calcularDistanciaMetros, diasParaInspeccion, escapeHtml, haceCuanto, nombreSubestacion, rumboCardinal, textoDistancia,
+} from './util.js?v=146';
+import { cerrarMenu, esEscritorio, registrarAcciones, setStatus, showToast } from './ui.js?v=146';
+import { abrirFormularioVerificacion } from './verificacion-etc.js?v=146';
+import { abrirFormularioRegulador } from './verificacion-regulador.js?v=146';
 
 // Nombres para mostrar (con tildes y en minúscula salvo la primera letra);
 // un código que no esté acá se muestra igual, pasado a frase
@@ -47,14 +47,10 @@ function tieneProblema(props) {
         : !!props.tiene_problema_actual;
 }
 
-// Inspección vencida según el plan de su tipo de equipo (los días los manda el servidor).
-// Un mapa guardado por una versión anterior no trae la fecha de los reguladores (no se
-// sabe) ni los días (para los ETC vale el plazo fijo de antes).
+// Inspección vencida según el plan de su tipo de equipo (los días los manda el servidor)
 function sinVerificar(props) {
-    if (props.tipo === 'REGULADOR' && props.dias_inspeccion === undefined) return false;
-    if (!props.fecha_ultima_verificacion) return true;
-    const dias = (Date.now() - new Date(props.fecha_ultima_verificacion)) / 86400000;
-    return dias > (props.dias_inspeccion ?? DIAS_SIN_VERIFICAR);
+    const dias = diasParaInspeccion(props, DIAS_SIN_VERIFICAR);
+    return dias !== null && dias < 0;
 }
 
 // ==========================================
@@ -349,7 +345,8 @@ export function mostrarTarjetaEquipo(f) {
 // ==========================================
 const GPS_RECIENTE_MS = 60000;   // una posición de hace menos de 1 minuto sirve sin volver a pedirla
 
-function pedirPosicion() {
+// También la usa «Por visitar» para ordenar por distancia
+export function pedirPosicion() {
     if (ultimaPosicion && Date.now() - ultimaPosicion.cuando < GPS_RECIENTE_MS) {
         return Promise.resolve(ultimaPosicion);
     }

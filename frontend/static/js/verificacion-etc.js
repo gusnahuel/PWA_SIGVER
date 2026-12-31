@@ -2,17 +2,17 @@
  * SIGVER - Verificación de ETC (equipo telecomandado): formulario simple con
  * foto, fallas y reclamo opcional. Si no hay señal se guarda en la cola offline.
  */
-import { guardarVerificacionOffline } from './db.js?v=145';
-import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=145';
-import { estado } from './estado.js?v=145';
-import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=145';
-import { comprimirImagen, generarIdLocal, generarUUID, nivelTermografico } from './util.js?v=145';
+import { guardarVerificacionOffline } from './db.js?v=146';
+import { datosGps, seguirUbicacion, sugerirCoincidencia } from './gps.js?v=146';
+import { estado } from './estado.js?v=146';
+import { fetchConToken, fetchConTimeout, esErrorDeRed, describirErrorServidor } from './api.js?v=146';
+import { comprimirImagen, generarIdLocal, generarUUID, nivelTermografico } from './util.js?v=146';
 import {
     abrirPanel, avisarSoloCelular, cerrarPanel, cerrarPopupsMapa, esEscritorio, leerNumero, limpiarErrores,
     marcarError, marcarPanelGuardado, protegerPanel, repintarSegmentados, showToast,
-} from './ui.js?v=145';
-import { actualizarContadorPendientes } from './sync.js?v=145';
-import { crearInspeccion } from './inspeccion.js?v=145';
+} from './ui.js?v=146';
+import { actualizarContadorPendientes } from './sync.js?v=146';
+import { crearInspeccion } from './inspeccion.js?v=146';
 
 const inspeccion = crearInspeccion({ contenedorId: 'etc-inspeccion', cuentaId: 'etc-insp-cuenta', tipo: 'ETC' });
 

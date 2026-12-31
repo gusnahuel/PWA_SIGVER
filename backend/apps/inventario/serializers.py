@@ -103,6 +103,7 @@ class SitioSerializer(ProximaInspeccionMixin, GeoFeatureModelSerializer):
             'alimentador_codigo', 'subestacion_codigo', 'subestacion_nombre',
             'configuracion_banco', 'capacidad_a', 'estado_general',
             'componente_id', 'elementos', 'fecha_ultima_verificacion', 'proxima_inspeccion', 'dias_inspeccion',
+            'agencia_id',
         )
 
     def get_tipo(self, obj):

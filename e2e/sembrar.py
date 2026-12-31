@@ -1,9 +1,13 @@
-"""Datos de las pruebas en el navegador: un sitio con su regulador, un ETC y dos usuarios."""
+"""Datos de las pruebas en el navegador: un sitio con su regulador, un ETC con un reclamo y dos usuarios."""
+from datetime import timedelta
+
 from django.contrib.gis.geos import Point
+from django.utils import timezone
 
 from apps.inventario.models import (
     Agencia, Alimentador, Componente, ElementoEquipo, EquipoETC, Personal, SeccionRegional, Sitio, SubEstacion,
 )
+from apps.operaciones.models import Reclamo
 from apps.usuarios.models import Usuario
 
 CLAVE = 'Clave-e2e-123'
@@ -16,8 +20,12 @@ componente = Componente.objects.create(id_componente='COMP-E2E', sitio=sitio)
 for fase in 'RST':
     ElementoEquipo.objects.create(componente=componente, identificador_elemento=f'Fase {fase}',
                                   marca='COOPER', numero_serie=f'E2E-{fase}')
-EquipoETC.objects.create(nro_equipo='ETC-E2E', alimentador=alimentador, ubicacion=Point(-57.61, -25.31))
+etc = EquipoETC.objects.create(nro_equipo='ETC-E2E', alimentador=alimentador, ubicacion=Point(-57.61, -25.31))
 tecnico = Usuario.objects.create_user('tec_e2e', password=CLAVE, rol='tecnico_campo')
-Personal.objects.create(id_personal='PER-E2E', nombre_completo='Técnico E2E', agencia=agencia, usuario=tecnico)
+personal = Personal.objects.create(id_personal='PER-E2E', nombre_completo='Técnico E2E', agencia=agencia,
+                                   usuario=tecnico)
+Reclamo.objects.create(id_reclamo='REC-E2E', equipo_etc=etc, descripcion='No responde al telemando',
+                       prioridad='ALTA', estado='ASIGNADO', agencia_responsable=agencia,
+                       responsable_asignado=personal, fecha_limite=timezone.now() + timedelta(days=2))
 supervisor = Usuario.objects.create_user('sup_e2e', password=CLAVE, rol='supervisor_zona')
 supervisor.agencias_asignadas.add(agencia)
